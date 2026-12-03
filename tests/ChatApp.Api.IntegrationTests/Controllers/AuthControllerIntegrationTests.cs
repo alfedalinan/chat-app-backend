@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using ChatApp.Application.Users.Commands.LoginUser;
 using ChatApp.Application.Users.Commands.RegisterUser;
 using ChatApp.Infrastructure.Persistence;
 using FluentAssertions;
@@ -93,6 +94,84 @@ public class AuthControllerIntegrationTests : IClassFixture<WebApplicationFactor
         content.Should().NotBeNull();
         content!.Success.Should().BeFalse();
         content.Error.Code.Should().Be("USERNAME_TAKEN");
+    }
+
+    [Fact]
+    public async Task Login_ShouldReturn200OK_WhenCredentialsAreValidWithUsername()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"loginuser_{uniqueSuffix}";
+        var email = $"loginuser_{uniqueSuffix}@example.com";
+        var password = "Password123!";
+
+        var registerCommand = new RegisterUserCommand(username, email, password);
+        await client.PostAsJsonAsync("/api/auth/register", registerCommand);
+
+        var loginCommand = new LoginUserCommand(username, password);
+        var response = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<JsonElementWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Login_ShouldReturn200OK_WhenCredentialsAreValidWithEmail()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"loginuser2_{uniqueSuffix}";
+        var email = $"loginuser2_{uniqueSuffix}@example.com";
+        var password = "Password123!";
+
+        var registerCommand = new RegisterUserCommand(username, email, password);
+        await client.PostAsJsonAsync("/api/auth/register", registerCommand);
+
+        var loginCommand = new LoginUserCommand(email, password);
+        var response = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<JsonElementWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Login_ShouldReturn401Unauthorized_WhenPasswordIsInvalid()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"loginuser3_{uniqueSuffix}";
+        var email = $"loginuser3_{uniqueSuffix}@example.com";
+        var password = "Password123!";
+
+        var registerCommand = new RegisterUserCommand(username, email, password);
+        await client.PostAsJsonAsync("/api/auth/register", registerCommand);
+
+        var loginCommand = new LoginUserCommand(username, "WrongPassword!");
+        var response = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var content = await response.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeFalse();
+        content.Error.Code.Should().Be("INVALID_CREDENTIALS");
+    }
+
+    [Fact]
+    public async Task Login_ShouldReturn400BadRequest_WhenValidationFails()
+    {
+        var client = _factory.CreateClient();
+        var loginCommand = new LoginUserCommand("", "");
+        var response = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var content = await response.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeFalse();
+        content.Error.Code.Should().Be("VALIDATION_ERROR");
     }
 
     private class JsonElementWrapper

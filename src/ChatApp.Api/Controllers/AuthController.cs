@@ -1,3 +1,4 @@
+using ChatApp.Application.Users.Commands.LoginUser;
 using ChatApp.Application.Users.Commands.RegisterUser;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -21,6 +22,18 @@ public class AuthController : ControllerBase
         var result = await _mediator.Send(command, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new
+        {
+            success = true,
+            data = result
+        });
+    }
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] LoginUserCommand command, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+
+        return Ok(new
         {
             success = true,
             data = result

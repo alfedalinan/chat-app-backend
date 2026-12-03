@@ -50,6 +50,12 @@ public class ErrorHandlingMiddleware
                 message = conflictException.Message;
                 break;
 
+            case UnauthorizedException unauthorizedException:
+                statusCode = HttpStatusCode.Unauthorized;
+                errorCode = unauthorizedException.Code;
+                message = unauthorizedException.Message;
+                break;
+
             case NotFoundException notFoundException:
                 statusCode = HttpStatusCode.NotFound;
                 errorCode = notFoundException.Code;

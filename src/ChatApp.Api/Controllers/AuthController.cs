@@ -1,6 +1,8 @@
 using ChatApp.Application.Users.Commands.LoginUser;
 using ChatApp.Application.Users.Commands.RegisterUser;
+using ChatApp.Application.Users.Queries.GetCurrentUser;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ChatApp.Api.Controllers;
@@ -32,6 +34,19 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginUserCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);
+
+        return Ok(new
+        {
+            success = true,
+            data = result
+        });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> GetCurrentUser(CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(new GetCurrentUserQuery(), cancellationToken);
 
         return Ok(new
         {

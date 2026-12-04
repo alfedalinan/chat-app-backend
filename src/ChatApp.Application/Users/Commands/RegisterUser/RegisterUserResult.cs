@@ -4,5 +4,6 @@ public record RegisterUserResult(
     Guid Id,
     string Username,
     string Email,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string Token
 );

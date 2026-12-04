@@ -174,9 +174,74 @@ public class AuthControllerIntegrationTests : IClassFixture<WebApplicationFactor
         content.Error.Code.Should().Be("VALIDATION_ERROR");
     }
 
+    [Fact]
+    public async Task GetMe_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/auth/me");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetMe_ShouldReturn200OKWithProfile_WhenAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"meuser_{uniqueSuffix}";
+        var email = $"meuser_{uniqueSuffix}@example.com";
+        var password = "Password123!";
+
+        var registerCommand = new RegisterUserCommand(username, email, password);
+        await client.PostAsJsonAsync("/api/auth/register", registerCommand);
+
+        var loginCommand = new LoginUserCommand(username, password);
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        loginResult.Should().NotBeNull();
+        loginResult!.Data.Token.Should().NotBeNullOrEmpty();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult.Data.Token);
+
+        var response = await client.GetAsync("/api/auth/me");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<MeResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+        content.Data.Username.Should().Be(username);
+        content.Data.Email.Should().Be(email);
+    }
+
     private class JsonElementWrapper
     {
         public bool Success { get; set; }
+    }
+
+    private class LoginResponseWrapper
+    {
+        public bool Success { get; set; }
+        public LoginData Data { get; set; } = default!;
+    }
+
+    private class LoginData
+    {
+        public string Token { get; set; } = default!;
+    }
+
+    private class MeResponseWrapper
+    {
+        public bool Success { get; set; }
+        public UserProfileDto Data { get; set; } = default!;
+    }
+
+    private class UserProfileDto
+    {
+        public Guid Id { get; set; }
+        public string Username { get; set; } = default!;
+        public string Email { get; set; } = default!;
     }
 
     private class ErrorResponseWrapper

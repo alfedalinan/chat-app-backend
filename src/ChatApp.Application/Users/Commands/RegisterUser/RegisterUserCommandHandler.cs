@@ -9,11 +9,16 @@ public class RegisterUserCommandHandler : IRequestHandler<RegisterUserCommand, R
 {
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IJwtTokenGenerator _jwtTokenGenerator;
 
-    public RegisterUserCommandHandler(IUserRepository userRepository, IPasswordHasher passwordHasher)
+    public RegisterUserCommandHandler(
+        IUserRepository userRepository, 
+        IPasswordHasher passwordHasher,
+        IJwtTokenGenerator jwtTokenGenerator)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
+        _jwtTokenGenerator = jwtTokenGenerator;
     }
 
     public async Task<RegisterUserResult> Handle(RegisterUserCommand request, CancellationToken cancellationToken)
@@ -37,6 +42,8 @@ public class RegisterUserCommandHandler : IRequestHandler<RegisterUserCommand, R
         await _userRepository.AddAsync(user, cancellationToken);
         await _userRepository.SaveChangesAsync(cancellationToken);
 
-        return new RegisterUserResult(user.Id, user.Username, user.Email, user.CreatedAt);
+        var token = _jwtTokenGenerator.GenerateToken(user);
+
+        return new RegisterUserResult(user.Id, user.Username, user.Email, user.CreatedAt, token);
     }
 }

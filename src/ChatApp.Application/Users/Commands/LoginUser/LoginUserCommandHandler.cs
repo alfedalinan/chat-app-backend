@@ -9,11 +9,16 @@ public class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, LoginUs
 {
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly IJwtTokenGenerator _jwtTokenGenerator;
 
-    public LoginUserCommandHandler(IUserRepository userRepository, IPasswordHasher passwordHasher)
+    public LoginUserCommandHandler(
+        IUserRepository userRepository, 
+        IPasswordHasher passwordHasher,
+        IJwtTokenGenerator jwtTokenGenerator)
     {
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
+        _jwtTokenGenerator = jwtTokenGenerator;
     }
 
     public async Task<LoginUserResult> Handle(LoginUserCommand request, CancellationToken cancellationToken)
@@ -43,6 +48,8 @@ public class LoginUserCommandHandler : IRequestHandler<LoginUserCommand, LoginUs
             throw new UnauthorizedException("Invalid credentials.", "INVALID_CREDENTIALS");
         }
 
-        return new LoginUserResult(user.Id, user.Username, user.Email, user.CreatedAt);
+        var token = _jwtTokenGenerator.GenerateToken(user);
+
+        return new LoginUserResult(user.Id, user.Username, user.Email, user.CreatedAt, token);
     }
 }

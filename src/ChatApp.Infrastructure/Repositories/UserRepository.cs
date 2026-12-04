@@ -32,11 +32,12 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
-    public async Task<List<User>> SearchAsync(string query, int limit, int offset, CancellationToken cancellationToken = default)
+    public async Task<List<User>> SearchAsync(string query, int limit, int offset, Guid? excludeUserId = null, CancellationToken cancellationToken = default)
     {
         var lowerQuery = query.ToLower();
         return await _context.Users
             .Where(u => u.Username.ToLower().Contains(lowerQuery) || u.Email.ToLower().Contains(lowerQuery))
+            .Where(u => !excludeUserId.HasValue || u.Id != excludeUserId.Value)
             .OrderBy(u => u.Username)
             .Skip(offset)
             .Take(limit)

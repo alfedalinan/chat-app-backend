@@ -51,28 +51,34 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
     }
 
     [Fact]
-    public async Task Search_ShouldReturnMatchingUsers_WhenAuthenticatedAndQueryIsValid()
+    public async Task Search_ShouldReturnMatchingUsersAndExcludeSelf_WhenAuthenticatedAndQueryIsValid()
     {
         var client = _factory.CreateClient();
         var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
-        var username = $"searchable_{uniqueSuffix}";
-        var email = $"searchable_{uniqueSuffix}@example.com";
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
         var password = "Password123!";
 
-        // Register and login
-        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, email, password));
-        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        // Register User 1 and login
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        
+        // Register User 2
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
         var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
 
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
 
-        var response = await client.GetAsync($"/api/users/search?q={username}");
+        // Search for the unique suffix matching both users
+        var response = await client.GetAsync($"/api/users/search?q={uniqueSuffix}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var content = await response.Content.ReadFromJsonAsync<SearchResponseWrapper>();
         content.Should().NotBeNull();
         content!.Success.Should().BeTrue();
-        content.Data.Should().Contain(u => u.Username == username);
+        content.Data.Should().Contain(u => u.Username == user2Username);
+        content.Data.Should().NotContain(u => u.Username == user1Username);
     }
 
     [Fact]

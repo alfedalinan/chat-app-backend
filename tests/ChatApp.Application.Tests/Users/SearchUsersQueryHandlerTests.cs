@@ -10,24 +10,29 @@ namespace ChatApp.Application.Tests.Users;
 public class SearchUsersQueryHandlerTests
 {
     private readonly Mock<IUserRepository> _userRepositoryMock;
+    private readonly Mock<ICurrentUserService> _currentUserServiceMock;
     private readonly SearchUsersQueryHandler _handler;
 
     public SearchUsersQueryHandlerTests()
     {
         _userRepositoryMock = new Mock<IUserRepository>();
-        _handler = new SearchUsersQueryHandler(_userRepositoryMock.Object);
+        _currentUserServiceMock = new Mock<ICurrentUserService>();
+        _handler = new SearchUsersQueryHandler(_userRepositoryMock.Object, _currentUserServiceMock.Object);
     }
 
     [Fact]
     public async Task Handle_ShouldReturnMatchingUsers_WhenQueryIsValid()
     {
+        var currentUserId = Guid.NewGuid();
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+
         var users = new List<User>
         {
             new User(Guid.NewGuid(), "alice", "alice@example.com", "hash"),
             new User(Guid.NewGuid(), "alex", "alex@example.com", "hash")
         };
 
-        _userRepositoryMock.Setup(r => r.SearchAsync("al", 20, 0, It.IsAny<CancellationToken>()))
+        _userRepositoryMock.Setup(r => r.SearchAsync("al", 20, 0, currentUserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(users);
 
         var query = new SearchUsersQuery("al", null, null);
@@ -42,12 +47,15 @@ public class SearchUsersQueryHandlerTests
     [Fact]
     public async Task Handle_ShouldRespectLimitAndOffset_WhenProvided()
     {
+        var currentUserId = Guid.NewGuid();
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+
         var users = new List<User>
         {
             new User(Guid.NewGuid(), "alice", "alice@example.com", "hash")
         };
 
-        _userRepositoryMock.Setup(r => r.SearchAsync("user", 5, 10, It.IsAny<CancellationToken>()))
+        _userRepositoryMock.Setup(r => r.SearchAsync("user", 5, 10, currentUserId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(users);
 
         var query = new SearchUsersQuery("user", 5, 10);
@@ -55,6 +63,6 @@ public class SearchUsersQueryHandlerTests
 
         result.Should().NotBeNull();
         result.Count.Should().Be(1);
-        _userRepositoryMock.Verify(r => r.SearchAsync("user", 5, 10, It.IsAny<CancellationToken>()), Times.Once);
+        _userRepositoryMock.Verify(r => r.SearchAsync("user", 5, 10, currentUserId, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

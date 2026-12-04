@@ -54,4 +54,15 @@ public class AuthController : ControllerBase
             data = result
         });
     }
+
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
+    {
+        await _mediator.Send(new ChatApp.Application.Users.Commands.LogoutUser.LogoutUserCommand(), cancellationToken);
+
+        return Ok(new
+        {
+            success = true
+        });
+    }
 }

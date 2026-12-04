@@ -14,11 +14,14 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Apply database migrations on startup
+// Apply database migrations on startup if relational
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    dbContext.Database.Migrate();
+    if (dbContext.Database.IsRelational())
+    {
+        dbContext.Database.Migrate();
+    }
 }
 
 // Configure the HTTP request pipeline.

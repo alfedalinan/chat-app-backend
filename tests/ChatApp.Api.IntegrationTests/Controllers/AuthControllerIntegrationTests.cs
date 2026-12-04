@@ -215,6 +215,45 @@ public class AuthControllerIntegrationTests : IClassFixture<WebApplicationFactor
         content.Data.Email.Should().Be(email);
     }
 
+    [Fact]
+    public async Task Logout_ShouldReturn200OK_WhenAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"logoutuser_{uniqueSuffix}";
+        var email = $"logoutuser_{uniqueSuffix}@example.com";
+        var password = "Password123!";
+
+        var registerCommand = new RegisterUserCommand(username, email, password);
+        await client.PostAsJsonAsync("/api/auth/register", registerCommand);
+
+        var loginCommand = new LoginUserCommand(username, password);
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", loginCommand);
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var response = await client.PostAsync("/api/auth/logout", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<JsonElementWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Logout_ShouldReturn200OK_WhenUnauthenticatedOrAlreadyLoggedOut()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PostAsync("/api/auth/logout", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<JsonElementWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+    }
+
     private class JsonElementWrapper
     {
         public bool Success { get; set; }

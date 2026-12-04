@@ -32,6 +32,17 @@ public class UserRepository : IUserRepository
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
+    public async Task<List<User>> SearchAsync(string query, int limit, int offset, CancellationToken cancellationToken = default)
+    {
+        var lowerQuery = query.ToLower();
+        return await _context.Users
+            .Where(u => u.Username.ToLower().Contains(lowerQuery) || u.Email.ToLower().Contains(lowerQuery))
+            .OrderBy(u => u.Username)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(User user, CancellationToken cancellationToken = default)
     {
         await _context.Users.AddAsync(user, cancellationToken);

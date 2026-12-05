@@ -1,3 +1,4 @@
+using ChatApp.Application.Users.Queries.GetUserById;
 using ChatApp.Application.Users.Queries.SearchUsers;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -21,6 +22,19 @@ public class UsersController : ControllerBase
     public async Task<IActionResult> Search([FromQuery] string q, [FromQuery] int? limit, [FromQuery] int? offset, CancellationToken cancellationToken)
     {
         var query = new SearchUsersQuery(q, limit, offset);
+        var result = await _mediator.Send(query, cancellationToken);
+
+        return Ok(new
+        {
+            success = true,
+            data = result
+        });
+    }
+
+    [HttpGet("{id:guid}")]
+    public async Task<IActionResult> GetById([FromRoute] Guid id, CancellationToken cancellationToken)
+    {
+        var query = new GetUserByIdQuery(id);
         var result = await _mediator.Send(query, cancellationToken);
 
         return Ok(new

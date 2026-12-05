@@ -101,6 +101,88 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task GetById_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync($"/api/users/{Guid.NewGuid()}");
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetById_ShouldReturn200OkWithUserDetails_WhenUserExists()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user1_{uniqueSuffix}";
+        var peerUsername = $"peer_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(peerUsername, $"{peerUsername}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        // Get peer id via search
+        var searchResponse = await client.GetAsync($"/api/users/search?q={peerUsername}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var peerId = searchResult!.Data.First(u => u.Username == peerUsername).Id;
+
+        var response = await client.GetAsync($"/api/users/{peerId}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var content = await response.Content.ReadFromJsonAsync<UserByIdResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeTrue();
+        content.Data.Id.Should().Be(peerId);
+        content.Data.Username.Should().Be(peerUsername);
+    }
+
+    [Fact]
+    public async Task GetById_ShouldReturn404NotFound_WhenUserDoesNotExist()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user1_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var nonExistentId = Guid.NewGuid();
+        var response = await client.GetAsync($"/api/users/{nonExistentId}");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetById_ShouldReturn400BadRequest_WhenAttemptingToSelectSelf()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user1_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        // Get current user id via /api/auth/me
+        var meResponse = await client.GetAsync("/api/auth/me");
+        var meResult = await meResponse.Content.ReadFromJsonAsync<MeResponseWrapper>();
+        var currentUserId = meResult!.Data.Id;
+
+        var response = await client.GetAsync($"/api/users/{currentUserId}");
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private class LoginResponseWrapper
     {
         public bool Success { get; set; }
@@ -123,5 +205,25 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
         public Guid Id { get; set; }
         public string Username { get; set; } = default!;
         public string Email { get; set; } = default!;
+    }
+
+    private class MeResponseWrapper
+    {
+        public bool Success { get; set; }
+        public UserDto Data { get; set; } = default!;
+    }
+
+    private class UserByIdResponseWrapper
+    {
+        public bool Success { get; set; }
+        public UserDto Data { get; set; } = default!;
+    }
+
+    private class UserDto
+    {
+        public Guid Id { get; set; }
+        public string Username { get; set; } = default!;
+        public string Email { get; set; } = default!;
+        public DateTimeOffset CreatedAt { get; set; }
     }
 }

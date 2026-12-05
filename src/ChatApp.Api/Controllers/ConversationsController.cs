@@ -1,0 +1,33 @@
+using ChatApp.Application.Conversations.Commands.CreatePrivateConversation;
+using MediatR;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ChatApp.Api.Controllers;
+
+[Authorize]
+[ApiController]
+[Route("api/conversations")]
+public class ConversationsController : ControllerBase
+{
+    private readonly IMediator _mediator;
+
+    public ConversationsController(IMediator mediator)
+    {
+        _mediator = mediator;
+    }
+
+    [HttpPost("private")]
+    public async Task<IActionResult> CreatePrivateConversation([FromBody] CreatePrivateConversationCommand command, CancellationToken cancellationToken)
+    {
+        var result = await _mediator.Send(command, cancellationToken);
+
+        var statusCode = result.IsCreated ? StatusCodes.Status201Created : StatusCodes.Status200OK;
+
+        return StatusCode(statusCode, new
+        {
+            success = true,
+            data = result.Conversation
+        });
+    }
+}

@@ -1,0 +1,188 @@
+using System.Net;
+using System.Net.Http.Json;
+using ChatApp.Application.Conversations.Commands.CreatePrivateConversation;
+using ChatApp.Application.Users.Commands.LoginUser;
+using ChatApp.Application.Users.Commands.RegisterUser;
+using ChatApp.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace ChatApp.Api.IntegrationTests.Controllers;
+
+public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public ConversationsControllerIntegrationTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                var descriptors = services.Where(
+                    d => d.ServiceType == typeof(DbContextOptions<AppDbContext>) ||
+                         d.ServiceType == typeof(AppDbContext) ||
+                         d.ServiceType.Name.Contains("DbContext") ||
+                         d.ServiceType.FullName?.Contains("EntityFrameworkCore") == true).ToList();
+
+                foreach (var descriptor in descriptors)
+                {
+                    services.Remove(descriptor);
+                }
+
+                services.AddDbContext<AppDbContext>(options =>
+                {
+                    options.UseInMemoryDatabase("InMemoryDbForConversationsTesting");
+                });
+            });
+        });
+    }
+
+    [Fact]
+    public async Task CreatePrivate_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(Guid.NewGuid()));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task CreatePrivate_ShouldReturn400BadRequest_WhenSelfChatAttempted()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var meResponse = await client.GetAsync("/api/auth/me");
+        var meResult = await meResponse.Content.ReadFromJsonAsync<MeResponseWrapper>();
+        var currentUserId = meResult!.Data.Id;
+
+        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(currentUserId));
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CreatePrivate_ShouldReturn404NotFound_WhenTargetUserDoesNotExist()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var nonExistentId = Guid.NewGuid();
+        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(nonExistentId));
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task CreatePrivate_ShouldCreateNewConversationAndReturn201OrReturnExisting200()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        // Get user 2 ID via search
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        // First call: Should create new conversation -> 201 Created
+        var response1 = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        response1.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var convResult1 = await response1.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        convResult1.Should().NotBeNull();
+        convResult1!.Success.Should().BeTrue();
+        convResult1.Data.Participants.Should().HaveCount(2);
+
+        // Second call: Should return existing conversation -> 200 OK
+        var response2 = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        response2.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var convResult2 = await response2.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        convResult2.Should().NotBeNull();
+        convResult2!.Success.Should().BeTrue();
+        convResult2.Data.Id.Should().Be(convResult1.Data.Id);
+    }
+
+    private class LoginResponseWrapper
+    {
+        public bool Success { get; set; }
+        public LoginData Data { get; set; } = default!;
+    }
+
+    private class LoginData
+    {
+        public string Token { get; set; } = default!;
+    }
+
+    private class SearchResponseWrapper
+    {
+        public bool Success { get; set; }
+        public List<UserSearchResultDto> Data { get; set; } = default!;
+    }
+
+    private class UserSearchResultDto
+    {
+        public Guid Id { get; set; }
+        public string Username { get; set; } = default!;
+        public string Email { get; set; } = default!;
+    }
+
+    private class MeResponseWrapper
+    {
+        public bool Success { get; set; }
+        public UserDto Data { get; set; } = default!;
+    }
+
+    private class UserDto
+    {
+        public Guid Id { get; set; }
+    }
+
+    private class ConversationResponseWrapper
+    {
+        public bool Success { get; set; }
+        public ConversationDto Data { get; set; } = default!;
+    }
+
+    private class ConversationDto
+    {
+        public Guid Id { get; set; }
+        public bool IsGroup { get; set; }
+        public List<ParticipantDto> Participants { get; set; } = default!;
+    }
+
+    private class ParticipantDto
+    {
+        public Guid UserId { get; set; }
+        public string Username { get; set; } = default!;
+    }
+}

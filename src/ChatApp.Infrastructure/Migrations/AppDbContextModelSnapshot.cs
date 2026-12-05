@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204041141_InitialCreate";
+    public override string LastMigrationId => "20261205055925_AddConversations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,44 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("ChatApp.Domain.Conversations.Conversation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("IsGroup")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("Conversations");
+            });
+
+        modelBuilder.Entity("ChatApp.Domain.Conversations.ConversationParticipant", b =>
+            {
+                b.Property<Guid>("ConversationId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("JoinedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("ConversationId", "UserId");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("ConversationParticipants");
+            });
 
         modelBuilder.Entity("ChatApp.Domain.Users.User", b =>
             {
@@ -59,6 +97,30 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Users");
+            });
+
+        modelBuilder.Entity("ChatApp.Domain.Conversations.ConversationParticipant", b =>
+            {
+                b.HasOne("ChatApp.Domain.Conversations.Conversation", "Conversation")
+                    .WithMany("Participants")
+                    .HasForeignKey("ConversationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("ChatApp.Domain.Users.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Conversation");
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("ChatApp.Domain.Conversations.Conversation", b =>
+            {
+                b.Navigation("Participants");
             });
 #pragma warning restore 612, 618
     }

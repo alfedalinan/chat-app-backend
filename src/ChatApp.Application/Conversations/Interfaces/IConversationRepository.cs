@@ -1,0 +1,11 @@
+using ChatApp.Domain.Conversations;
+
+namespace ChatApp.Application.Conversations.Interfaces;
+
+public interface IConversationRepository
+{
+    Task<Conversation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<Conversation?> GetPrivateConversationBetweenUsersAsync(Guid userId1, Guid userId2, CancellationToken cancellationToken = default);
+    Task AddAsync(Conversation conversation, CancellationToken cancellationToken = default);
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

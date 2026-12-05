@@ -1,4 +1,5 @@
 using ChatApp.Application.Common.Interfaces;
+using ChatApp.Application.Conversations.Interfaces;
 using ChatApp.Infrastructure.Identity;
 using ChatApp.Infrastructure.Persistence;
 using ChatApp.Infrastructure.Repositories;
@@ -19,6 +20,7 @@ public static class DependencyInjection
             options.UseNpgsql(connectionString));
 
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IConversationRepository, ConversationRepository>();
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         services.AddSingleton<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();

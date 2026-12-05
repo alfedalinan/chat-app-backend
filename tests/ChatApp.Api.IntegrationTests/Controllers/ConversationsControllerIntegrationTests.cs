@@ -45,7 +45,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
     public async Task CreatePrivate_ShouldReturn401Unauthorized_WhenNotAuthenticated()
     {
         var client = _factory.CreateClient();
-        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(Guid.NewGuid()));
+        var response = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(Guid.NewGuid()));
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
@@ -68,7 +68,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var meResult = await meResponse.Content.ReadFromJsonAsync<MeResponseWrapper>();
         var currentUserId = meResult!.Data.Id;
 
-        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(currentUserId));
+        var response = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(currentUserId));
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
@@ -87,7 +87,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
 
         var nonExistentId = Guid.NewGuid();
-        var response = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(nonExistentId));
+        var response = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(nonExistentId));
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
@@ -114,7 +114,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
 
         // First call: Should create new conversation -> 201 Created
-        var response1 = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        var response1 = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
         response1.StatusCode.Should().Be(HttpStatusCode.Created);
 
         var convResult1 = await response1.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
@@ -123,7 +123,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         convResult1.Data.Participants.Should().HaveCount(2);
 
         // Second call: Should return existing conversation -> 200 OK
-        var response2 = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        var response2 = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
         response2.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var convResult2 = await response2.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
@@ -162,7 +162,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
         var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
 
-        await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
 
         var response = await client.GetAsync("/api/conversations");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -204,7 +204,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
         var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
 
-        var createResponse = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
         var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
         var conversationId = convResult!.Data.Id;
 
@@ -242,7 +242,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
         var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
 
-        var createResponse = await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
         var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
         var conversationId = convResult!.Data.Id;
 

@@ -31,7 +31,7 @@ public class ConversationsController : ControllerBase
             });
         }
 
-    [HttpPost("private")]
+    [HttpPost]
     public async Task<IActionResult> CreatePrivateConversation([FromBody] CreatePrivateConversationCommand command, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(command, cancellationToken);

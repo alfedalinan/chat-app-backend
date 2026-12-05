@@ -1,4 +1,5 @@
 using ChatApp.Application.Conversations.Commands.CreatePrivateConversation;
+    using ChatApp.Application.Conversations.Queries.GetMyConversations;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,6 +17,18 @@ public class ConversationsController : ControllerBase
     {
         _mediator = mediator;
     }
+
+        [HttpGet]
+        public async Task<IActionResult> GetMyConversations(CancellationToken cancellationToken)
+        {
+            var conversations = await _mediator.Send(new GetMyConversationsQuery(), cancellationToken);
+
+            return Ok(new
+            {
+                success = true,
+                data = conversations
+            });
+        }
 
     [HttpPost("private")]
     public async Task<IActionResult> CreatePrivateConversation([FromBody] CreatePrivateConversationCommand command, CancellationToken cancellationToken)

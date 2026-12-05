@@ -5,5 +5,6 @@ public record ConversationDto(
     bool IsGroup,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    List<ConversationParticipantDto> Participants
+    List<ConversationParticipantDto> Participants,
+    MessagePreviewDto? LatestMessage = null
 );

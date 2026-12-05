@@ -1,3 +1,4 @@
+using ChatApp.Application.Conversations.DTOs;
 using ChatApp.Application.Conversations.Interfaces;
 using ChatApp.Domain.Conversations;
 using ChatApp.Infrastructure.Persistence;
@@ -34,6 +35,27 @@ public class ConversationRepository : IConversationRepository
             c.Participants.Count == 2 && 
             c.Participants.Any(p => p.UserId == userId1) && 
             c.Participants.Any(p => p.UserId == userId2));
+    }
+
+    public async Task<List<ConversationDto>> GetConversationsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Conversations
+            .Where(c => c.Participants.Any(p => p.UserId == userId))
+            .OrderByDescending(c => c.UpdatedAt)
+            .Select(c => new ConversationDto(
+                c.Id,
+                c.IsGroup,
+                c.CreatedAt,
+                c.UpdatedAt,
+                c.Participants.Select(p => new ConversationParticipantDto(
+                    p.UserId,
+                    p.User != null ? p.User.Username : string.Empty,
+                    p.User != null ? p.User.Email : string.Empty,
+                    p.JoinedAt
+                )).ToList(),
+                null // LatestMessage will be populated when messages are implemented
+            ))
+            .ToListAsync(cancellationToken);
     }
 
     public async Task AddAsync(Conversation conversation, CancellationToken cancellationToken = default)

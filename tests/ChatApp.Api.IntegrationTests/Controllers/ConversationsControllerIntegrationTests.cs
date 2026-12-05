@@ -132,6 +132,54 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         convResult2.Data.Id.Should().Be(convResult1.Data.Id);
     }
 
+    [Fact]
+    public async Task GetMyConversations_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync("/api/conversations");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetMyConversations_ShouldReturnConversationsList_WhenAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        await client.PostAsJsonAsync("/api/conversations/private", new CreatePrivateConversationCommand(user2Id));
+
+        var response = await client.GetAsync("/api/conversations");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var listWrapper = await response.Content.ReadFromJsonAsync<ConversationListResponseWrapper>();
+        listWrapper.Should().NotBeNull();
+        listWrapper!.Success.Should().BeTrue();
+        listWrapper.Data.Should().HaveCount(1);
+        listWrapper.Data[0].Participants.Should().HaveCount(2);
+    }
+
+    private class ConversationListResponseWrapper
+    {
+        public bool Success { get; set; }
+        public List<ConversationDto> Data { get; set; } = default!;
+    }
+
     private class LoginResponseWrapper
     {
         public bool Success { get; set; }

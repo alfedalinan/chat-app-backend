@@ -32,7 +32,6 @@ public class SearchUsersQueryHandler : IRequestHandler<SearchUsersQuery, List<Se
         return users.Select(u => new SearchUsersResult(
             u.Id,
             u.Username,
-            u.Email,
             u.CreatedAt
         )).ToList();
     }

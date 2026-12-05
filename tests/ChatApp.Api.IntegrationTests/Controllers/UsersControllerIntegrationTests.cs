@@ -102,6 +102,44 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
     }
 
     [Fact]
+    public async Task Search_ShouldReturn400BadRequest_WhenLimitExceedsMax()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"searchable3_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var response = await client.GetAsync($"/api/users/search?q=test&limit=101");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Search_ShouldReturn400BadRequest_WhenOffsetIsNegative()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"searchable4_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var response = await client.GetAsync($"/api/users/search?q=test&offset=-1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task GetById_ShouldReturn401Unauthorized_WhenNotAuthenticated()
     {
         var client = _factory.CreateClient();
@@ -204,7 +242,7 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
     {
         public Guid Id { get; set; }
         public string Username { get; set; } = default!;
-        public string Email { get; set; } = default!;
+        public DateTimeOffset CreatedAt { get; set; }
     }
 
     private class MeResponseWrapper

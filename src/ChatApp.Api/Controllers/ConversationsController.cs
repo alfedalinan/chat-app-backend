@@ -1,5 +1,6 @@
 using ChatApp.Application.Conversations.Commands.CreatePrivateConversation;
-    using ChatApp.Application.Conversations.Queries.GetMyConversations;
+using ChatApp.Application.Conversations.Commands.SendMessage;
+using ChatApp.Application.Conversations.Queries.GetMyConversations;
 using ChatApp.Application.Conversations.Queries.GetConversationById;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
@@ -56,4 +57,19 @@ public class ConversationsController : ControllerBase
             data = conversation
         });
     }
+
+    [HttpPost("{id:guid}/messages")]
+    public async Task<IActionResult> SendMessage(Guid id, [FromBody] SendMessageRequest request, CancellationToken cancellationToken)
+    {
+        var command = new SendMessageCommand(id, request.Content);
+        var message = await _mediator.Send(command, cancellationToken);
+
+        return StatusCode(StatusCodes.Status201Created, new
+        {
+            success = true,
+            data = message
+        });
+    }
 }
+
+public record SendMessageRequest(string Content);

@@ -1,8 +1,11 @@
+using ChatApp.Domain.Messages;
+
 namespace ChatApp.Domain.Conversations;
 
 public class Conversation
 {
     private readonly List<ConversationParticipant> _participants = new();
+    private readonly List<Message> _messages = new();
 
     public Guid Id { get; private set; }
     public bool IsGroup { get; private set; }
@@ -10,6 +13,7 @@ public class Conversation
     public DateTimeOffset UpdatedAt { get; private set; }
 
     public IReadOnlyCollection<ConversationParticipant> Participants => _participants.AsReadOnly();
+    public IReadOnlyCollection<Message> Messages => _messages.AsReadOnly();
 
     private Conversation() { }
 
@@ -29,6 +33,11 @@ public class Conversation
         }
 
         _participants.Add(new ConversationParticipant(Id, userId));
+        UpdatedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void Touch()
+    {
         UpdatedAt = DateTimeOffset.UtcNow;
     }
 }

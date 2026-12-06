@@ -1,6 +1,7 @@
 using ChatApp.Application.Conversations.DTOs;
 using ChatApp.Application.Conversations.Interfaces;
 using ChatApp.Domain.Conversations;
+using ChatApp.Domain.Messages;
 using ChatApp.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,7 +54,16 @@ public class ConversationRepository : IConversationRepository
                     p.User != null ? p.User.Email : string.Empty,
                     p.JoinedAt
                 )).ToList(),
-                null // LatestMessage will be populated when messages are implemented
+                c.Messages
+                    .OrderByDescending(m => m.CreatedAt)
+                    .ThenByDescending(m => m.Id)
+                    .Select(m => new MessagePreviewDto(
+                        m.Id,
+                        m.Content,
+                        m.SenderId,
+                        m.CreatedAt
+                    ))
+                    .FirstOrDefault()
             ))
             .ToListAsync(cancellationToken);
     }
@@ -61,6 +71,11 @@ public class ConversationRepository : IConversationRepository
     public async Task AddAsync(Conversation conversation, CancellationToken cancellationToken = default)
     {
         await _context.Conversations.AddAsync(conversation, cancellationToken);
+    }
+
+    public async Task AddMessageAsync(Message message, CancellationToken cancellationToken = default)
+    {
+        await _context.Messages.AddAsync(message, cancellationToken);
     }
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

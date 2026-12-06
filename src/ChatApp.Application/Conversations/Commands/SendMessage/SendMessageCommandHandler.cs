@@ -1,0 +1,57 @@
+using ChatApp.Application.Common.Exceptions;
+using ChatApp.Application.Common.Interfaces;
+using ChatApp.Application.Conversations.DTOs;
+using ChatApp.Application.Conversations.Interfaces;
+using ChatApp.Domain.Messages;
+using MediatR;
+
+namespace ChatApp.Application.Conversations.Commands.SendMessage;
+
+public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, MessageDto>
+{
+    private readonly IConversationRepository _conversationRepository;
+    private readonly ICurrentUserService _currentUserService;
+
+    public SendMessageCommandHandler(
+        IConversationRepository conversationRepository,
+        ICurrentUserService currentUserService)
+    {
+        _conversationRepository = conversationRepository;
+        _currentUserService = currentUserService;
+    }
+
+    public async Task<MessageDto> Handle(SendMessageCommand request, CancellationToken cancellationToken)
+    {
+        var currentUserId = _currentUserService.UserId;
+        if (!currentUserId.HasValue)
+        {
+            throw new UnauthorizedException("User is not authenticated.", "UNAUTHORIZED");
+        }
+
+        var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
+        if (conversation == null)
+        {
+            throw new NotFoundException($"Conversation with ID '{request.ConversationId}' was not found.", "CONVERSATION_NOT_FOUND");
+        }
+
+        var isParticipant = conversation.Participants.Any(p => p.UserId == currentUserId.Value);
+        if (!isParticipant)
+        {
+            throw new NotFoundException($"Conversation with ID '{request.ConversationId}' was not found.", "CONVERSATION_NOT_FOUND");
+        }
+
+        var message = new Message(conversation.Id, currentUserId.Value, request.Content);
+        conversation.Touch();
+
+        await _conversationRepository.AddMessageAsync(message, cancellationToken);
+        await _conversationRepository.SaveChangesAsync(cancellationToken);
+
+        return new MessageDto(
+            message.Id,
+            message.ConversationId,
+            message.SenderId,
+            message.Content,
+            message.CreatedAt
+        );
+    }
+}

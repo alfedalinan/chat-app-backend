@@ -275,6 +275,125 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task SendMessage_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = "Hello" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldReturn400BadRequest_WhenContentIsEmptyOrOverLimit()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var response = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = "" });
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var overLimitContent = new string('a', 10001);
+        var responseOverLimit = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = overLimitContent });
+        responseOverLimit.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldReturn404NotFound_WhenConversationNotFoundOrNonMember()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var user3Username = $"user3_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user3Username, $"{user3Username}@example.com", password));
+
+        // User 1 & User 2 conversation
+        var loginResponse1 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult1 = await loginResponse1.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult1!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
+        var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convResult!.Data.Id;
+
+        // User 3 tries to send message
+        var loginResponse3 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user3Username, password));
+        var loginResult3 = await loginResponse3.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult3!.Data.Token);
+
+        var response = await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Hello" });
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldPersistMessageAndReturn201Created_WhenParticipant()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
+        var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convResult!.Data.Id;
+
+        var response = await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Hello via integration test!" });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var messageResult = await response.Content.ReadFromJsonAsync<MessageResponseWrapper>();
+        messageResult.Should().NotBeNull();
+        messageResult!.Success.Should().BeTrue();
+        messageResult.Data.Content.Should().Be("Hello via integration test!");
+        messageResult.Data.ConversationId.Should().Be(conversationId);
+    }
+
+    private class MessageResponseWrapper
+    {
+        public bool Success { get; set; }
+        public MessageDto Data { get; set; } = default!;
+    }
+
+    private class MessageDto
+    {
+        public Guid Id { get; set; }
+        public Guid ConversationId { get; set; }
+        public Guid SenderId { get; set; }
+        public string Content { get; set; } = default!;
+        public DateTimeOffset CreatedAt { get; set; }
+    }
+
     private class ConversationListResponseWrapper
     {
         public bool Success { get; set; }

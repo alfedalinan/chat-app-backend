@@ -50,6 +50,48 @@ builder.Services.Configure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBear
                     context.Token = accessToken;
                 }
                 return Task.CompletedTask;
+            },
+            OnAuthenticationFailed = context =>
+            {
+                var logger = context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("ChatApp.Api.Authentication");
+
+                logger.LogWarning(
+                    "JWT authentication failed. Event={Event} Path={Path} RequestId={RequestId} Outcome={Outcome}",
+                    "AuthenticationFailed",
+                    context.HttpContext.Request.Path,
+                    context.HttpContext.TraceIdentifier,
+                    "Rejected");
+                return Task.CompletedTask;
+            },
+            OnChallenge = context =>
+            {
+                var logger = context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("ChatApp.Api.Authentication");
+
+                logger.LogWarning(
+                    "JWT authentication challenge issued. Event={Event} Path={Path} RequestId={RequestId} Outcome={Outcome}",
+                    "AuthenticationChallenge",
+                    context.HttpContext.Request.Path,
+                    context.HttpContext.TraceIdentifier,
+                    "Rejected");
+                return Task.CompletedTask;
+            },
+            OnForbidden = context =>
+            {
+                var logger = context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("ChatApp.Api.Authentication");
+
+                logger.LogWarning(
+                    "Authorization failed. Event={Event} Path={Path} RequestId={RequestId} Outcome={Outcome}",
+                    "AuthorizationFailed",
+                    context.HttpContext.Request.Path,
+                    context.HttpContext.TraceIdentifier,
+                    "Rejected");
+                return Task.CompletedTask;
             }
         };
     });

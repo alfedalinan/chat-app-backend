@@ -36,6 +36,29 @@ public class ChatHub : Hub
         return null;
     }
 
+    public override Task OnConnectedAsync()
+    {
+        _logger.LogInformation(
+            "SignalR hub connection started. Event={Event} ConnectionId={ConnectionId} UserId={UserId}",
+            "ConnectionStarted",
+            Context.ConnectionId,
+            GetCurrentUserId());
+
+        return base.OnConnectedAsync();
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _logger.LogInformation(
+            exception,
+            "SignalR hub connection ended. Event={Event} ConnectionId={ConnectionId} UserId={UserId}",
+            "ConnectionEnded",
+            Context.ConnectionId,
+            GetCurrentUserId());
+
+        return base.OnDisconnectedAsync(exception);
+    }
+
     public async Task JoinConversation(Guid conversationId)
     {
         var userId = GetCurrentUserId();
@@ -74,8 +97,15 @@ public class ChatHub : Hub
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist message for conversation {ConversationId} by user {UserId}", conversationId, userId);
-            throw new HubException(ex.Message);
+            _logger.LogError(
+                ex,
+                "SignalR message persistence failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId}",
+                "MessagePersistenceFailed",
+                "SendMessage",
+                Context.ConnectionId,
+                userId,
+                conversationId);
+            throw new HubException("Unable to send message.");
         }
 
         try
@@ -84,7 +114,15 @@ public class ChatHub : Hub
         }
         catch (Exception broadcastEx)
         {
-            _logger.LogWarning(broadcastEx, "Failed to broadcast message {MessageId} to conversation group {ConversationId}", messageDto.Id, conversationId);
+            _logger.LogWarning(
+                broadcastEx,
+                "SignalR message broadcast failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
+                "MessageBroadcastFailed",
+                "SendMessage",
+                Context.ConnectionId,
+                userId,
+                conversationId,
+                messageDto.Id);
         }
 
         return messageDto;

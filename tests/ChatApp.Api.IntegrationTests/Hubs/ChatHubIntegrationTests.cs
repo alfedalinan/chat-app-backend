@@ -45,6 +45,35 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
         });
     }
 
+    [Fact]
+    public async Task HubPreflight_ShouldAllowConfiguredOrigin()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/hubs/chat");
+        request.Headers.Add("Origin", "http://localhost:5173");
+        request.Headers.Add("Access-Control-Request-Method", "POST");
+        request.Headers.Add("Access-Control-Request-Headers", "content-type");
+
+        var response = await _factory.CreateClient().SendAsync(request);
+
+        response.IsSuccessStatusCode.Should().BeTrue();
+        response.Headers.GetValues("Access-Control-Allow-Origin")
+            .Should().ContainSingle("http://localhost:5173");
+        response.Headers.GetValues("Access-Control-Allow-Credentials")
+            .Should().ContainSingle("true");
+    }
+
+    [Fact]
+    public async Task HubPreflight_ShouldNotAllowUnconfiguredOrigin()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/hubs/chat");
+        request.Headers.Add("Origin", "https://untrusted.example.com");
+        request.Headers.Add("Access-Control-Request-Method", "POST");
+
+        var response = await _factory.CreateClient().SendAsync(request);
+
+        response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse();
+    }
+
     private async Task<(string Token, Guid UserId, Guid ConversationId)> SetupUserAndConversationAsync(HttpClient client)
     {
         var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];

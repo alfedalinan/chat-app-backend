@@ -2,11 +2,34 @@ using ChatApp.Application;
 using ChatApp.Infrastructure;
 using ChatApp.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http.Connections;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+const string BrowserCorsPolicy = "BrowserCors";
+
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy(BrowserCorsPolicy, policy =>
+    {
+        var allowedOrigins = builder.Configuration
+            .GetSection("Cors:AllowedOrigins")
+            .GetChildren()
+            .Select(section => section.Value)
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .Cast<string>()
+            .ToArray();
+
+        policy
+            .WithOrigins(allowedOrigins)
+            .AllowCredentials()
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
+
 builder.Services.AddSignalR();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -62,11 +85,17 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseCors(BrowserCorsPolicy);
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHub<ChatApp.Api.Hubs.ChatHub>("/hubs/chat");
+app.MapHub<ChatApp.Api.Hubs.ChatHub>("/hubs/chat", options =>
+{
+    options.Transports = HttpTransportType.WebSockets |
+                         HttpTransportType.ServerSentEvents |
+                         HttpTransportType.LongPolling;
+}).RequireCors(BrowserCorsPolicy);
 
 app.Run();
 

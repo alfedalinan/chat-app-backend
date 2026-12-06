@@ -42,6 +42,7 @@ The API reads these settings:
 - `ConnectionStrings:DefaultConnection` — the PostgreSQL connection string.
 - `JwtSettings:Secret` — the signing secret used for access tokens.
 - `JwtSettings:Issuer`, `JwtSettings:Audience`, and `JwtSettings:ExpiryMinutes` — token metadata and lifetime.
+- `Cors:AllowedOrigins` — an explicit array of browser origins allowed to call the API and `/hubs/chat`. Development defaults are `http://localhost:3000` and `http://localhost:5173`; change them if the local client uses another origin. The base configuration is empty so deployment origins must be supplied by deployment configuration.
 
 The checked-in values in `src/ChatApp.Api/appsettings.json` are development placeholders that match the local PostgreSQL container. They are not suitable for production. Never commit real passwords, signing keys, or other secrets.
 
@@ -50,6 +51,7 @@ For a temporary local override, set .NET configuration environment variables bef
 ```powershell
 $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=chatapp;Username=postgres;Password=password123"
 $env:JwtSettings__Secret = "replace-with-a-local-secret-at-least-32-characters"
+$env:Cors__AllowedOrigins__0 = "https://app.example.com"
 ```
 
 On macOS/Linux (Bash or a compatible shell):
@@ -57,9 +59,12 @@ On macOS/Linux (Bash or a compatible shell):
 ```bash
 export ConnectionStrings__DefaultConnection='Host=localhost;Port=5432;Database=chatapp;Username=postgres;Password=password123'
 export JwtSettings__Secret='replace-with-a-local-secret-at-least-32-characters'
+export Cors__AllowedOrigins__0='https://app.example.com'
 ```
 
 The double underscore (`__`) maps to the `:` hierarchy used by .NET configuration. Use a local user-secrets store instead of environment variables if preferred; do not add secret values to tracked `appsettings` files.
+
+For multiple deployment origins, provide indexed variables such as `Cors__AllowedOrigins__0` and `Cors__AllowedOrigins__1`. Origins must include the scheme and port when applicable (for example, `https://app.example.com`); do not use `*`, especially because credentialed browser connections are enabled.
 
 ### Start PostgreSQL
 
@@ -162,6 +167,10 @@ dotnet test ChatApp.slnx
 ```
 
 ## Real-Time Messaging (SignalR Hub)
+
+The chat hub is available at `/hubs/chat` for authenticated browser clients. Its allowed origins are controlled by `Cors:AllowedOrigins`, and the same policy covers negotiate requests and browser preflight requests. The server explicitly supports WebSockets, Server-Sent Events (SSE), and Long Polling; SignalR clients may fall back through that set when a deployment or browser cannot establish WebSockets.
+
+In deployment, serve the API over HTTPS so HTTPS redirection and browser credential policies work as intended. The deployment endpoint or reverse proxy must terminate TLS and provide HTTPS/WSS; the application does not configure external certificates or proxy TLS termination.
 
 - `POST /hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires JWT `access_token` query parameter for client connection, e.g., `/hubs/chat?access_token=<token>`).
   - **Methods**:

@@ -18,21 +18,148 @@ This repository contains the backend solution structure for the Chat Application
 └── README.md
 ```
 
-## Getting Started
+## Local Developer Setup
 
-1. **Prerequisites**: [.NET 11 SDK](https://dotnet.microsoft.com/) and Docker Desktop.
-2. **Run Infrastructure**:
-   ```bash
-   docker compose up -d
-   ```
-3. **Build Solution**:
-   ```bash
-   dotnet build ChatApp.slnx
-   ```
-4. **Run Tests**:
-   ```bash
-   dotnet test ChatApp.slnx
-   ```
+These instructions support Windows, macOS, and Linux. The commands use the cross-platform `dotnet` CLI and Docker Compose.
+
+### Prerequisites
+
+- [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
+- Docker Desktop on Windows or macOS, or Docker Engine with the Compose plugin on Linux
+- Git
+
+Verify the tools before continuing:
+
+```bash
+dotnet --version
+docker compose version
+```
+
+### Configuration
+
+The API reads these settings:
+
+- `ConnectionStrings:DefaultConnection` — the PostgreSQL connection string.
+- `JwtSettings:Secret` — the signing secret used for access tokens.
+- `JwtSettings:Issuer`, `JwtSettings:Audience`, and `JwtSettings:ExpiryMinutes` — token metadata and lifetime.
+
+The checked-in values in `src/ChatApp.Api/appsettings.json` are development placeholders that match the local PostgreSQL container. They are not suitable for production. Never commit real passwords, signing keys, or other secrets.
+
+For a temporary local override, set .NET configuration environment variables before starting the API. On PowerShell:
+
+```powershell
+$env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=chatapp;Username=postgres;Password=password123"
+$env:JwtSettings__Secret = "replace-with-a-local-secret-at-least-32-characters"
+```
+
+On macOS/Linux (Bash or a compatible shell):
+
+```bash
+export ConnectionStrings__DefaultConnection='Host=localhost;Port=5432;Database=chatapp;Username=postgres;Password=password123'
+export JwtSettings__Secret='replace-with-a-local-secret-at-least-32-characters'
+```
+
+The double underscore (`__`) maps to the `:` hierarchy used by .NET configuration. Use a local user-secrets store instead of environment variables if preferred; do not add secret values to tracked `appsettings` files.
+
+### Start PostgreSQL
+
+From the repository root, start the required database service:
+
+```bash
+docker compose up -d postgres
+```
+
+The compose file publishes PostgreSQL on `localhost:5432` with database `chatapp`, user `postgres`, and a development-only password. Redis is optional for the current MVP: it is defined in Compose, but the application does not currently reference it. Start it only when working on a feature that needs it:
+
+```bash
+docker compose up -d redis
+```
+
+### Run the API
+
+Restore, build, and start the API with:
+
+```bash
+dotnet build ChatApp.slnx
+dotnet run --project src/ChatApp.Api
+```
+
+Use the URL printed by `dotnet run`. With the checked-in launch settings, the HTTP URL is normally `http://localhost:5143`; the HTTPS profile may also expose `https://localhost:7026`. If using the local development HTTPS certificate, a command-line client may need its certificate verification disabled (for example, `curl -k`).
+
+### Database migrations
+
+On startup, the API attempts to apply all pending Entity Framework Core migrations automatically. If PostgreSQL is unavailable at startup, the API can still start, but `/health/ready` remains unhealthy until the database is reachable.
+
+Developers who want to apply migrations explicitly can run:
+
+```bash
+dotnet ef database update \
+  --project src/ChatApp.Infrastructure \
+  --startup-project src/ChatApp.Api
+```
+
+Run this from the repository root. The infrastructure project contains the `AppDbContext` and migrations; the API is the startup project that supplies configuration and dependency registration. If `dotnet ef` is not installed, install the tool once with `dotnet tool install --global dotnet-ef`.
+
+### Verify the API
+
+Confirm process availability and database readiness using the public health endpoints:
+
+```bash
+curl http://localhost:5143/health/live
+curl http://localhost:5143/health/ready
+```
+
+Both should return HTTP 200 when the API is running and PostgreSQL is reachable. `/health/live` checks only the process; `/health/ready` also checks the database.
+
+To verify an authenticated request, register a development user and copy the token from `data.token` in the response:
+
+```bash
+curl -X POST http://localhost:5143/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"localuser","email":"localuser@example.com","password":"LocalPassword123!","displayName":"Local User"}'
+```
+
+Then call the current-user endpoint with that bearer token:
+
+```bash
+curl http://localhost:5143/api/auth/me \
+  -H "Authorization: Bearer <access-token>"
+```
+
+If the username or email already exists, use the login endpoint instead and copy its `data.token`:
+
+```bash
+curl -X POST http://localhost:5143/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"usernameOrEmail":"localuser","password":"LocalPassword123!"}'
+```
+
+### Stop services and clean up
+
+Stop the API with `Ctrl+C`, then stop the Compose containers without removing database data:
+
+```bash
+docker compose stop
+```
+
+To stop and remove the containers and network while keeping the PostgreSQL volume, use:
+
+```bash
+docker compose down
+```
+
+To reset the local database and delete all data stored in the Compose volume, use the following only when that data is disposable:
+
+```bash
+docker compose down -v
+```
+
+### Build and test
+
+```bash
+dotnet build ChatApp.slnx
+dotnet test ChatApp.slnx
+```
 
 ## Real-Time Messaging (SignalR Hub)
 

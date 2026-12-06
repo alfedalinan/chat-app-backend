@@ -9,6 +9,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Text;
 using Xunit;
 
 namespace ChatApp.Api.IntegrationTests.Hubs;
@@ -94,6 +97,72 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
 
         var act = async () => await connection.StartAsync();
         await act.Should().ThrowAsync<Exception>();
+    }
+
+    [Fact]
+    public async Task HubConnection_ShouldFail_WhenTokenIsInvalid()
+    {
+        var invalidToken = "invalid-token-value";
+        var connection = CreateHubConnection(invalidToken);
+
+        var act = async () => await connection.StartAsync();
+
+        var exception = await act.Should().ThrowAsync<Exception>();
+        exception.Subject.ToString().Should().NotContain(invalidToken);
+    }
+
+    [Fact]
+    public async Task HubConnection_ShouldFail_WhenTokenIsExpired()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, _) = await SetupUserAndConversationAsync(client);
+        var handler = new JwtSecurityTokenHandler();
+        var jwt = handler.ReadJwtToken(token);
+        var claims = jwt.Claims.Where(claim =>
+            claim.Type != JwtRegisteredClaimNames.Exp &&
+            claim.Type != JwtRegisteredClaimNames.Nbf &&
+            claim.Type != JwtRegisteredClaimNames.Iat);
+        var expiredToken = handler.WriteToken(new JwtSecurityToken(
+            issuer: jwt.Issuer,
+            audience: jwt.Audiences.Single(),
+            claims: claims,
+            notBefore: DateTime.UtcNow.AddMinutes(-11),
+            expires: DateTime.UtcNow.AddMinutes(-10),
+            signingCredentials: new SigningCredentials(
+                new SymmetricSecurityKey(Encoding.UTF8.GetBytes("SuperSecretKeyWithAtLeast32BytesLengthForSecurity")),
+                SecurityAlgorithms.HmacSha256)));
+
+        var connection = CreateHubConnection(expiredToken);
+        var act = async () => await connection.StartAsync();
+
+        var exception = await act.Should().ThrowAsync<Exception>();
+        exception.Subject.ToString().Should().NotContain(expiredToken);
+    }
+
+    [Fact]
+    public async Task QueryStringAccessToken_ShouldNotAuthenticateOtherEndpoints()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, _) = await SetupUserAndConversationAsync(client);
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var response = await client.GetAsync($"/api/auth/me?access_token={Uri.EscapeDataString(token)}");
+
+        response.StatusCode.Should().Be(System.Net.HttpStatusCode.Unauthorized);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain(token);
+    }
+
+    private HubConnection CreateHubConnection(string token)
+    {
+        var hubUrl = _factory.Server.BaseAddress + "hubs/chat";
+        return new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
     }
 
     [Fact]

@@ -60,6 +60,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ConversationId).IsRequired();
             entity.Property(e => e.SenderId).IsRequired();
             entity.Property(e => e.Content).IsRequired().HasMaxLength(10000);
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
             entity.Property(e => e.CreatedAt).IsRequired();
 
             entity.HasOne(e => e.Conversation)
@@ -73,6 +74,9 @@ public class AppDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
 
             entity.HasIndex(e => new { e.ConversationId, e.CreatedAt, e.Id });
+            entity.HasIndex(e => new { e.SenderId, e.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("[IdempotencyKey] IS NOT NULL");
         });
     }
 }

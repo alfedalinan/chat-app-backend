@@ -59,9 +59,13 @@ public class ConversationsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/messages")]
-    public async Task<IActionResult> SendMessage(Guid id, [FromBody] SendMessageRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> SendMessage(
+        Guid id,
+        [FromBody] SendMessageRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new SendMessageCommand(id, request.Content);
+        var command = new SendMessageCommand(id, request.Content, idempotencyKey);
         var message = await _mediator.Send(command, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new

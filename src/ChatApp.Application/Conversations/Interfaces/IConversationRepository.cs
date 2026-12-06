@@ -11,5 +11,6 @@ public interface IConversationRepository
     Task<List<ConversationDto>> GetConversationsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
     Task AddAsync(Conversation conversation, CancellationToken cancellationToken = default);
     Task AddMessageAsync(Message message, CancellationToken cancellationToken = default);
+    Task<Message?> GetMessageBySenderAndIdempotencyKeyAsync(Guid senderId, string idempotencyKey, CancellationToken cancellationToken = default);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

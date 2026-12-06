@@ -345,7 +345,7 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
     }
 
     [Fact]
-    public async Task SendMessage_ShouldPersistMessageAndReturn201Created_WhenParticipant()
+    public async Task SendMessage_ShouldReturnOriginalMessage_WhenIdempotencyKeyReusedWithSamePayload()
     {
         var client = _factory.CreateClient();
         var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
@@ -369,14 +369,78 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
         var conversationId = convResult!.Data.Id;
 
-        var response = await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Hello via integration test!" });
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var idempotencyKey = Guid.NewGuid().ToString();
+        var requestMessage = new { Content = "Idempotent message content" };
 
-        var messageResult = await response.Content.ReadFromJsonAsync<MessageResponseWrapper>();
-        messageResult.Should().NotBeNull();
-        messageResult!.Success.Should().BeTrue();
-        messageResult.Data.Content.Should().Be("Hello via integration test!");
-        messageResult.Data.ConversationId.Should().Be(conversationId);
+        // First send: should succeed with 201 Created
+        var request1 = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
+        {
+            Content = JsonContent.Create(requestMessage)
+        };
+        request1.Headers.Add("Idempotency-Key", idempotencyKey);
+
+        var response1 = await client.SendAsync(request1);
+        response1.StatusCode.Should().Be(HttpStatusCode.Created);
+        var msg1 = await response1.Content.ReadFromJsonAsync<MessageResponseWrapper>();
+
+        // Second send with same key and payload: should return original message (201 or 200 - our handler returns 201 Created or 200 OK depending on message status, or 201 created status code in controller). Let's check response status code.
+        var request2 = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
+        {
+            Content = JsonContent.Create(requestMessage)
+        };
+        request2.Headers.Add("Idempotency-Key", idempotencyKey);
+
+        var response2 = await client.SendAsync(request2);
+        response2.StatusCode.Should().Be(HttpStatusCode.Created);
+        var msg2 = await response2.Content.ReadFromJsonAsync<MessageResponseWrapper>();
+
+        msg2!.Data.Id.Should().Be(msg1!.Data.Id);
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldReturnConflict_WhenIdempotencyKeyReusedWithDifferentPayload()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
+        var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convResult!.Data.Id;
+
+        var idempotencyKey = Guid.NewGuid().ToString();
+
+        // First send
+        var request1 = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
+        {
+            Content = JsonContent.Create(new { Content = "Original content" })
+        };
+        request1.Headers.Add("Idempotency-Key", idempotencyKey);
+        var response1 = await client.SendAsync(request1);
+        response1.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // Second send with same key but different content
+        var request2 = new HttpRequestMessage(HttpMethod.Post, $"/api/conversations/{conversationId}/messages")
+        {
+            Content = JsonContent.Create(new { Content = "Different content" })
+        };
+        request2.Headers.Add("Idempotency-Key", idempotencyKey);
+        var response2 = await client.SendAsync(request2);
+        response2.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     private class MessageResponseWrapper

@@ -9,6 +9,7 @@ public class Message
     public Guid ConversationId { get; private set; }
     public Guid SenderId { get; private set; }
     public string Content { get; private set; } = default!;
+    public string? IdempotencyKey { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     public Conversation Conversation { get; private set; } = default!;
@@ -16,12 +17,13 @@ public class Message
 
     private Message() { }
 
-    public Message(Guid conversationId, Guid senderId, string content, Guid id = default)
+    public Message(Guid conversationId, Guid senderId, string content, string? idempotencyKey = null, Guid id = default)
     {
         Id = id == Guid.Empty ? Guid.NewGuid() : id;
         ConversationId = conversationId;
         SenderId = senderId;
         Content = content;
+        IdempotencyKey = idempotencyKey;
         CreatedAt = DateTimeOffset.UtcNow;
     }
 }

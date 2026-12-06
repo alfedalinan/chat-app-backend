@@ -5,5 +5,6 @@ namespace ChatApp.Application.Conversations.Commands.SendMessage;
 
 public record SendMessageCommand(
     Guid ConversationId,
-    string Content
+    string Content,
+    string? IdempotencyKey = null
 ) : IRequest<MessageDto>;

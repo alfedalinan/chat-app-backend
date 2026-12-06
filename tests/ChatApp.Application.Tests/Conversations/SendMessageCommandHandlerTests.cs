@@ -101,4 +101,51 @@ public class SendMessageCommandHandlerTests
         _conversationRepositoryMock.Verify(r => r.AddMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Once);
         _conversationRepositoryMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task Handle_ShouldReturnExistingMessage_WhenIdempotencyKeyMatchesSamePayloadAndConversation()
+    {
+        var currentUserId = Guid.NewGuid();
+        var conversationId = Guid.NewGuid();
+        var idempotencyKey = "key-123";
+
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+
+        var existingMessage = new Message(conversationId, currentUserId, "Hello", idempotencyKey);
+
+        _conversationRepositoryMock.Setup(r => r.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId, idempotencyKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingMessage);
+
+        var command = new SendMessageCommand(conversationId, "Hello", idempotencyKey);
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.Should().NotBeNull();
+        result.Id.Should().Be(existingMessage.Id);
+        result.Content.Should().Be("Hello");
+
+        _conversationRepositoryMock.Verify(r => r.AddMessageAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _conversationRepositoryMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Handle_ShouldThrowConflictException_WhenIdempotencyKeyMatchesDifferentPayloadOrConversation()
+    {
+        var currentUserId = Guid.NewGuid();
+        var conversationId = Guid.NewGuid();
+        var otherConversationId = Guid.NewGuid();
+        var idempotencyKey = "key-123";
+
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+
+        var existingMessage = new Message(otherConversationId, currentUserId, "Different Content", idempotencyKey);
+
+        _conversationRepositoryMock.Setup(r => r.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId, idempotencyKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingMessage);
+
+        var command = new SendMessageCommand(conversationId, "Hello", idempotencyKey);
+        Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ConflictException>()
+            .Where(e => e.Code == "IDEMPOTENCY_CONFLICT");
+    }
 }

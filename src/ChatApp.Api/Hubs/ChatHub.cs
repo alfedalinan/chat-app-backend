@@ -1,10 +1,10 @@
 using ChatApp.Application.Conversations.Commands.SendMessage;
 using ChatApp.Application.Conversations.DTOs;
 using ChatApp.Application.Conversations.Interfaces;
+using ChatApp.Application.Common.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
-using System.Security.Claims;
 
 namespace ChatApp.Api.Hubs;
 
@@ -25,16 +25,7 @@ public class ChatHub : Hub
         _logger = logger;
     }
 
-    private Guid? GetCurrentUserId()
-    {
-        var userIdClaim = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                       ?? Context.User?.FindFirst("sub")?.Value;
-        if (Guid.TryParse(userIdClaim, out var userId))
-        {
-            return userId;
-        }
-        return null;
-    }
+    private Guid? GetCurrentUserId() => PrincipalIdentityResolver.ResolveUserId(Context.User);
 
     public override Task OnConnectedAsync()
     {

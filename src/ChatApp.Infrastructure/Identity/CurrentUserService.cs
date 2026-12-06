@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using ChatApp.Application.Common.Identity;
 using ChatApp.Application.Common.Interfaces;
 using Microsoft.AspNetCore.Http;
 
@@ -23,15 +23,7 @@ public class CurrentUserService : ICurrentUserService
                 return null;
             }
 
-            var userIdClaim = user.FindFirstValue(ClaimTypes.NameIdentifier) 
-                              ?? user.FindFirstValue("sub");
-
-            if (Guid.TryParse(userIdClaim, out var userId))
-            {
-                return userId;
-            }
-
-            return null;
+            return PrincipalIdentityResolver.ResolveUserId(user);
         }
     }
 }

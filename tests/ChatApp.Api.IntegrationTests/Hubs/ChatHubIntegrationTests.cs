@@ -310,6 +310,82 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
     }
 
     [Fact]
+    public async Task SendMessage_ShouldReject_ForNonParticipant()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var u1 = $"user1_{uniqueSuffix}";
+        var u2 = $"user2_{uniqueSuffix}";
+        var u3 = $"user3_{uniqueSuffix}";
+        var password = "Password123!";
+
+        foreach (var username in new[] { u1, u2, u3 })
+        {
+            var registration = await client.PostAsJsonAsync(
+                "/api/auth/register",
+                new RegisterUserCommand(username, $"{username}@example.com", password));
+            registration.EnsureSuccessStatusCode();
+        }
+
+        var login1 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(u1, password));
+        login1.EnsureSuccessStatusCode();
+        var token1 = (await login1.Content.ReadFromJsonAsync<LoginResponseWrapper>())!.Data.Token;
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token1);
+
+        var search2 = await client.GetAsync($"/api/users/search?q={u2}");
+        search2.EnsureSuccessStatusCode();
+        var u2Id = (await search2.Content.ReadFromJsonAsync<SearchResponseWrapper>())!.Data
+            .First(user => user.Username == u2).Id;
+        var conversationResponse = await client.PostAsJsonAsync(
+            "/api/conversations",
+            new CreatePrivateConversationCommand(u2Id));
+        conversationResponse.EnsureSuccessStatusCode();
+        var conversationId = (await conversationResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>())!.Data.Id;
+
+        var login3 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(u3, password));
+        login3.EnsureSuccessStatusCode();
+        var token3 = (await login3.Content.ReadFromJsonAsync<LoginResponseWrapper>())!.Data.Token;
+
+        var participantConnection = CreateHubConnection(token1);
+        var nonParticipantConnection = CreateHubConnection(token3);
+        var unauthorizedContent = $"Unauthorized message {Guid.NewGuid():N}";
+        var receivedUnauthorizedMessage = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        try
+        {
+            await participantConnection.StartAsync();
+            await participantConnection.InvokeAsync("JoinConversation", conversationId);
+            participantConnection.On<MessageDto>("MessageReceived", message =>
+            {
+                if (message.Content == unauthorizedContent)
+                {
+                    receivedUnauthorizedMessage.TrySetResult(message);
+                }
+            });
+
+            await nonParticipantConnection.StartAsync();
+
+            var act = async () => await nonParticipantConnection.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, unauthorizedContent, Guid.NewGuid().ToString("N"));
+            await act.Should().ThrowAsync<Exception>();
+
+            await Task.Delay(250);
+            receivedUnauthorizedMessage.Task.IsCompleted.Should().BeFalse();
+
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Messages.AnyAsync(message =>
+                message.ConversationId == conversationId && message.Content == unauthorizedContent))
+                .Should().BeFalse();
+        }
+        finally
+        {
+            await StopConnectionAsync(participantConnection);
+            await StopConnectionAsync(nonParticipantConnection);
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentConnectionsForSameUser_ShouldKeepConnectionScopedGroupsAndIdentity()
     {
         var client = _factory.CreateClient();

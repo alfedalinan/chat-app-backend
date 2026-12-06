@@ -242,16 +242,13 @@ public class AuthControllerIntegrationTests : IClassFixture<WebApplicationFactor
     }
 
     [Fact]
-    public async Task Logout_ShouldReturn200OK_WhenUnauthenticatedOrAlreadyLoggedOut()
+    public async Task Logout_ShouldReturn401Unauthorized_WhenUnauthenticated()
     {
         var client = _factory.CreateClient();
 
         var response = await client.PostAsync("/api/auth/logout", null);
 
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var content = await response.Content.ReadFromJsonAsync<JsonElementWrapper>();
-        content.Should().NotBeNull();
-        content!.Success.Should().BeTrue();
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     private class JsonElementWrapper

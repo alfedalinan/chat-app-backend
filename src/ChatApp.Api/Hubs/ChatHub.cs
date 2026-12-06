@@ -41,11 +41,11 @@ public class ChatHub : Hub
     public override Task OnDisconnectedAsync(Exception? exception)
     {
         _logger.LogInformation(
-            exception,
-            "SignalR hub connection ended. Event={Event} ConnectionId={ConnectionId} UserId={UserId}",
+            "SignalR hub connection ended. Event={Event} ConnectionId={ConnectionId} UserId={UserId} DisconnectWithError={DisconnectWithError}",
             "ConnectionEnded",
             Context.ConnectionId,
-            GetCurrentUserId());
+            GetCurrentUserId(),
+            exception is not null);
 
         return base.OnDisconnectedAsync(exception);
     }

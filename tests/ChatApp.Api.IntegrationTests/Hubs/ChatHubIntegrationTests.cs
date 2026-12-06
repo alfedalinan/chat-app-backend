@@ -1,0 +1,254 @@
+using System.Net.Http.Json;
+using ChatApp.Application.Conversations.Commands.CreatePrivateConversation;
+using ChatApp.Application.Conversations.DTOs;
+using ChatApp.Application.Users.Commands.LoginUser;
+using ChatApp.Application.Users.Commands.RegisterUser;
+using ChatApp.Infrastructure.Persistence;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace ChatApp.Api.IntegrationTests.Hubs;
+
+public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+{
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public ChatHubIntegrationTests(WebApplicationFactory<Program> factory)
+    {
+        _factory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                var descriptors = services.Where(
+                    d => d.ServiceType == typeof(DbContextOptions<AppDbContext>) ||
+                         d.ServiceType == typeof(AppDbContext) ||
+                         d.ServiceType.Name.Contains("DbContext") ||
+                         d.ServiceType.FullName?.Contains("EntityFrameworkCore") == true).ToList();
+
+                foreach (var descriptor in descriptors)
+                {
+                    services.Remove(descriptor);
+                }
+
+                services.AddDbContext<AppDbContext>(options =>
+                {
+                    options.UseInMemoryDatabase("InMemoryDbForChatHubTesting");
+                });
+            });
+        });
+    }
+
+    private async Task<(string Token, Guid UserId, Guid ConversationId)> SetupUserAndConversationAsync(HttpClient client)
+    {
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var u1 = $"user1_{uniqueSuffix}";
+        var u2 = $"user2_{uniqueSuffix}";
+        var pwd = "Password123!";
+
+        var r1 = await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(u1, $"{u1}@example.com", pwd));
+        r1.EnsureSuccessStatusCode();
+        var r2 = await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(u2, $"{u2}@example.com", pwd));
+        r2.EnsureSuccessStatusCode();
+
+        var loginRes = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(u1, pwd));
+        loginRes.EnsureSuccessStatusCode();
+        var loginData = await loginRes.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+        var token = loginData!.Data.Token;
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+
+        var meRes = await client.GetAsync("/api/auth/me");
+        meRes.EnsureSuccessStatusCode();
+        var meData = await meRes.Content.ReadFromJsonAsync<MeResponseWrapper>();
+        var userId = meData!.Data.Id;
+
+        var searchRes = await client.GetAsync($"/api/users/search?q={u2}");
+        searchRes.EnsureSuccessStatusCode();
+        var searchData = await searchRes.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var u2Id = searchData!.Data.First(u => u.Username == u2).Id;
+
+        var convRes = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(u2Id));
+        convRes.EnsureSuccessStatusCode();
+        var convData = await convRes.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convData!.Data.Id;
+
+        return (token, userId, conversationId);
+    }
+
+    [Fact]
+    public async Task HubConnection_ShouldFail_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var hubUrl = _factory.Server.BaseAddress + "hubs/chat";
+
+        var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+            })
+            .Build();
+
+        var act = async () => await connection.StartAsync();
+        await act.Should().ThrowAsync<Exception>();
+    }
+
+    [Fact]
+    public async Task JoinConversation_ShouldSucceed_ForParticipant()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, conversationId) = await SetupUserAndConversationAsync(client);
+        var hubUrl = _factory.Server.BaseAddress + "hubs/chat";
+
+        var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+            })
+            .Build();
+
+        await connection.StartAsync();
+
+        var act = async () => await connection.InvokeAsync("JoinConversation", conversationId);
+        await act.Should().NotThrowAsync();
+
+        await connection.StopAsync();
+    }
+
+    [Fact]
+    public async Task JoinConversation_ShouldThrow_ForNonParticipant()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var u1 = $"user1_{uniqueSuffix}";
+        var u2 = $"user2_{uniqueSuffix}";
+        var u3 = $"user3_{uniqueSuffix}";
+        var pwd = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(u1, $"{u1}@example.com", pwd));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(u2, $"{u2}@example.com", pwd));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(u3, $"{u3}@example.com", pwd));
+
+        // Create conv between u1 and u2
+        var login1 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(u1, pwd));
+        var data1 = await login1.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", data1!.Data.Token);
+
+        var search2 = await client.GetAsync($"/api/users/search?q={u2}");
+        var search2Data = await search2.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var u2Id = search2Data!.Data.First(u => u.Username == u2).Id;
+
+        var convRes = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(u2Id));
+        var convData = await convRes.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convData!.Data.Id;
+
+        // Login as u3 (non-participant)
+        var login3 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(u3, pwd));
+        var data3 = await login3.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        var hubUrl = _factory.Server.BaseAddress + "hubs/chat";
+        var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(data3!.Data.Token);
+            })
+            .Build();
+
+        await connection.StartAsync();
+
+        var act = async () => await connection.InvokeAsync("JoinConversation", conversationId);
+        await act.Should().ThrowAsync<Exception>();
+
+        await connection.StopAsync();
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldPersistAndBroadcastToGroup_AndReturnAcknowledgement()
+    {
+        var client = _factory.CreateClient();
+        var (token1, _, conversationId) = await SetupUserAndConversationAsync(client);
+        var hubUrl = _factory.Server.BaseAddress + "hubs/chat";
+
+        var connection1 = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.AccessTokenProvider = () => Task.FromResult<string?>(token1);
+            })
+            .Build();
+
+        await connection1.StartAsync();
+        await connection1.InvokeAsync("JoinConversation", conversationId);
+
+        MessageDto? receivedMessage = null;
+        connection1.On<MessageDto>("MessageReceived", msg =>
+        {
+            receivedMessage = msg;
+        });
+
+        var ack = await connection1.InvokeAsync<MessageDto>("SendMessage", conversationId, "Hello Realtime SignalR!", "idemp-key-123");
+
+        ack.Should().NotBeNull();
+        ack.Id.Should().NotBeEmpty();
+        ack.ConversationId.Should().Be(conversationId);
+        ack.Content.Should().Be("Hello Realtime SignalR!");
+
+        // Wait briefly for broadcast reception
+        for (int i = 0; i < 20 && receivedMessage == null; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        receivedMessage.Should().NotBeNull();
+        receivedMessage!.Id.Should().Be(ack.Id);
+        receivedMessage.Content.Should().Be("Hello Realtime SignalR!");
+
+        await connection1.StopAsync();
+    }
+}
+
+public class LoginResponseWrapper
+{
+    public bool Success { get; set; }
+    public LoginData Data { get; set; } = default!;
+}
+
+public class LoginData
+{
+    public string Token { get; set; } = default!;
+}
+
+public class SearchResponseWrapper
+{
+    public bool Success { get; set; }
+    public List<UserSearchResultDto> Data { get; set; } = default!;
+}
+
+public class UserSearchResultDto
+{
+    public Guid Id { get; set; }
+    public string Username { get; set; } = default!;
+    public string Email { get; set; } = default!;
+}
+
+public class MeResponseWrapper
+{
+    public bool Success { get; set; }
+    public UserDto Data { get; set; } = default!;
+}
+
+public class UserDto
+{
+    public Guid Id { get; set; }
+}
+
+public class ConversationResponseWrapper
+{
+    public bool Success { get; set; }
+    public ConversationDto Data { get; set; } = default!;
+}

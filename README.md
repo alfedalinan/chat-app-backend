@@ -34,10 +34,12 @@ This repository contains the backend solution structure for the Chat Application
    dotnet test ChatApp.slnx
    ```
 
-## API Endpoints
+## Real-Time Messaging (SignalR Hub)
 
-- `GET /api/conversations/{id}/messages`: Load conversation messages in bounded pages.
-  - Query parameters:
-    - `pageSize` (optional, default 50, range 1–100)
-    - `cursor` (optional, opaque continuation cursor for fetching older messages)
-  - Returns messages ordered ascending by creation time and ID, along with `nextCursor` when more messages exist. Requires participant membership authorization.
+- `POST /hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires JWT `access_token` query parameter for client connection, e.g., `/hubs/chat?access_token=<token>`).
+  - **Methods**:
+    - `JoinConversation(Guid conversationId)`: Verifies caller membership in the conversation and adds the connection to the conversation-scoped group (`conversation-{conversationId}`).
+    - `LeaveConversation(Guid conversationId)`: Removes the connection from the conversation group.
+    - `SendMessage(Guid conversationId, string content, string? idempotencyKey)`: Validates and persists the message via application handler, broadcasts `MessageReceived` with the persisted `MessageDto` to the conversation group, and returns an acknowledgement containing the saved `MessageDto`. Persistence errors abort sending, while post-persistence broadcast failures are logged separately while successfully acknowledging the saved message.
+  - **Client Events**:
+    - `MessageReceived`: Receives `MessageDto` when new messages are sent in joined conversation groups.

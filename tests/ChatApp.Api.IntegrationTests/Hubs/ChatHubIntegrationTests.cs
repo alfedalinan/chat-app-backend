@@ -308,6 +308,113 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
 
         await connection1.StopAsync();
     }
+
+    [Fact]
+    public async Task ConcurrentConnectionsForSameUser_ShouldKeepConnectionScopedGroupsAndIdentity()
+    {
+        var client = _factory.CreateClient();
+        var (token, userId, conversationId) = await SetupUserAndConversationAsync(client);
+        var connection1 = CreateHubConnection(token);
+        var connection2 = CreateHubConnection(token);
+        var firstMessageByConnection1 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondMessageByConnection1 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstMessageByConnection2 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondMessageByConnection2 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        try
+        {
+            await connection1.StartAsync();
+            await connection2.StartAsync();
+
+            connection1.ConnectionId.Should().NotBeNullOrWhiteSpace();
+            connection2.ConnectionId.Should().NotBeNullOrWhiteSpace();
+            connection1.ConnectionId.Should().NotBe(connection2.ConnectionId);
+
+            connection1.On<MessageDto>("MessageReceived", message =>
+            {
+                if (message.Content == "Message from first connection")
+                {
+                    firstMessageByConnection1.TrySetResult(message);
+                }
+                else if (message.Content == "Message from second connection")
+                {
+                    secondMessageByConnection1.TrySetResult(message);
+                }
+            });
+            connection2.On<MessageDto>("MessageReceived", message =>
+            {
+                if (message.Content == "Message from first connection")
+                {
+                    firstMessageByConnection2.TrySetResult(message);
+                }
+                else if (message.Content == "Message from second connection")
+                {
+                    secondMessageByConnection2.TrySetResult(message);
+                }
+            });
+
+            await connection1.InvokeAsync("JoinConversation", conversationId);
+            await connection2.InvokeAsync("JoinConversation", conversationId);
+
+            var firstMessage = await connection1.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, "Message from first connection", Guid.NewGuid().ToString("N"));
+            var secondMessage = await connection2.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, "Message from second connection", Guid.NewGuid().ToString("N"));
+
+            (await firstMessageByConnection1.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(firstMessage.Id);
+            (await firstMessageByConnection2.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(firstMessage.Id);
+            (await secondMessageByConnection1.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(secondMessage.Id);
+            (await secondMessageByConnection2.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(secondMessage.Id);
+            firstMessage.SenderId.Should().Be(userId);
+            secondMessage.SenderId.Should().Be(userId);
+        }
+        finally
+        {
+            await StopConnectionAsync(connection1);
+            await StopConnectionAsync(connection2);
+        }
+    }
+
+    [Fact]
+    public async Task DisconnectingOneConnection_ShouldNotAffectTheRemainingConnection()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, conversationId) = await SetupUserAndConversationAsync(client);
+        var connection1 = CreateHubConnection(token);
+        var connection2 = CreateHubConnection(token);
+        var receivedByRemainingConnection = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        try
+        {
+            await connection1.StartAsync();
+            await connection2.StartAsync();
+            await connection1.InvokeAsync("JoinConversation", conversationId);
+            await connection2.InvokeAsync("JoinConversation", conversationId);
+
+            await connection1.StopAsync();
+
+            connection2.On<MessageDto>("MessageReceived", message => receivedByRemainingConnection.TrySetResult(message));
+            var message = await connection2.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, "Message after the other connection stopped", Guid.NewGuid().ToString("N"));
+
+            (await receivedByRemainingConnection.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(message.Id);
+        }
+        finally
+        {
+            await StopConnectionAsync(connection1);
+            await StopConnectionAsync(connection2);
+        }
+    }
+
+    private static async Task StopConnectionAsync(HubConnection connection)
+    {
+        if (connection.State != HubConnectionState.Disconnected)
+        {
+            await connection.StopAsync();
+        }
+
+        await connection.DisposeAsync();
+    }
 }
 
 public class LoginResponseWrapper

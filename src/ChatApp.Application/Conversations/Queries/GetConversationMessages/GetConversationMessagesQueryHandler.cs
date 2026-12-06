@@ -67,6 +67,7 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
             pageSize,
             cursorCreatedAt,
             cursorId,
+            request.Recovery,
             cancellationToken);
 
         var messageDtos = messages.Select(m => new MessageDto(
@@ -78,13 +79,37 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
         )).ToList();
 
         string? nextCursor = null;
-        if (hasNextPage && messages.Count > 0)
+        if (request.Recovery)
+        {
+            var boundaryMessage = messages.LastOrDefault();
+            if (boundaryMessage == null && cursorCreatedAt.HasValue && cursorId.HasValue)
+            {
+                nextCursor = EncodeCursor(cursorCreatedAt.Value, cursorId.Value);
+            }
+            else if (boundaryMessage == null)
+            {
+                var latest = await _conversationRepository.GetLatestConversationMessageAsync(request.ConversationId, cancellationToken);
+                nextCursor = latest == null
+                    ? EncodeCursor(DateTimeOffset.MinValue, Guid.Empty)
+                    : EncodeCursor(latest.CreatedAt, latest.Id);
+            }
+            else
+            {
+                nextCursor = EncodeCursor(boundaryMessage.CreatedAt, boundaryMessage.Id);
+            }
+        }
+        else if (hasNextPage && messages.Count > 0)
         {
             var boundaryMessage = messages.First();
-            var rawCursor = $"{boundaryMessage.CreatedAt.UtcTicks}|{boundaryMessage.Id}";
-            nextCursor = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(rawCursor));
+            nextCursor = EncodeCursor(boundaryMessage.CreatedAt, boundaryMessage.Id);
         }
 
         return new PagedMessagesResponseDto(messageDtos, nextCursor);
+    }
+
+    private static string EncodeCursor(DateTimeOffset createdAt, Guid id)
+    {
+        var rawCursor = $"{createdAt.UtcTicks}|{id}";
+        return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(rawCursor));
     }
 }

@@ -17,6 +17,8 @@ public interface IConversationRepository
         int pageSize,
         DateTimeOffset? cursorCreatedAt,
         Guid? cursorId,
+        bool recovery = false,
         CancellationToken cancellationToken = default);
+    Task<Message?> GetLatestConversationMessageAsync(Guid conversationId, CancellationToken cancellationToken = default);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

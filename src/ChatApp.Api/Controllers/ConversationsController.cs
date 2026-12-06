@@ -64,9 +64,10 @@ public class ConversationsController : ControllerBase
         Guid id,
         [FromQuery] int? pageSize,
         [FromQuery] string? cursor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool recovery = false)
     {
-        var query = new GetConversationMessagesQuery(id, pageSize, cursor);
+        var query = new GetConversationMessagesQuery(id, pageSize, cursor, recovery);
         var result = await _mediator.Send(query, cancellationToken);
 
         return Ok(new

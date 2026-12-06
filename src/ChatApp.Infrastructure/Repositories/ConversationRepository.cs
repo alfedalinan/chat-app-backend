@@ -89,6 +89,7 @@ public class ConversationRepository : IConversationRepository
         int pageSize,
         DateTimeOffset? cursorCreatedAt,
         Guid? cursorId,
+        bool recovery = false,
         CancellationToken cancellationToken = default)
     {
         var query = _context.Messages
@@ -96,23 +97,36 @@ public class ConversationRepository : IConversationRepository
 
         if (cursorCreatedAt.HasValue && cursorId.HasValue)
         {
-            query = query.Where(m =>
-                m.CreatedAt < cursorCreatedAt.Value ||
-                (m.CreatedAt == cursorCreatedAt.Value && m.Id.CompareTo(cursorId.Value) < 0));
+            query = recovery
+                ? query.Where(m => m.CreatedAt > cursorCreatedAt.Value ||
+                    (m.CreatedAt == cursorCreatedAt.Value && m.Id.CompareTo(cursorId.Value) > 0))
+                : query.Where(m => m.CreatedAt < cursorCreatedAt.Value ||
+                    (m.CreatedAt == cursorCreatedAt.Value && m.Id.CompareTo(cursorId.Value) < 0));
         }
 
-        var fetched = await query
-            .OrderByDescending(m => m.CreatedAt)
-            .ThenByDescending(m => m.Id)
+        var ordered = recovery
+            ? query.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            : query.OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id);
+
+        var fetched = await ordered
             .Take(pageSize + 1)
             .ToListAsync(cancellationToken);
 
         bool hasNextPage = fetched.Count > pageSize;
         var messages = fetched.Take(pageSize).ToList();
 
-        messages.Reverse();
+        if (!recovery) messages.Reverse();
 
         return (messages, hasNextPage);
+    }
+
+    public async Task<Message?> GetLatestConversationMessageAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Messages
+            .Where(m => m.ConversationId == conversationId)
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

@@ -6,5 +6,6 @@ namespace ChatApp.Application.Conversations.Queries.GetConversationMessages;
 public record GetConversationMessagesQuery(
     Guid ConversationId,
     int? PageSize,
-    string? Cursor
+    string? Cursor,
+    bool Recovery = false
 ) : IRequest<PagedMessagesResponseDto>;

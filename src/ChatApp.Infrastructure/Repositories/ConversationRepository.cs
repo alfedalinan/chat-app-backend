@@ -84,6 +84,37 @@ public class ConversationRepository : IConversationRepository
             .FirstOrDefaultAsync(m => m.SenderId == senderId && m.IdempotencyKey == idempotencyKey, cancellationToken);
     }
 
+    public async Task<(List<Message> Messages, bool HasNextPage)> GetConversationMessagesAsync(
+        Guid conversationId,
+        int pageSize,
+        DateTimeOffset? cursorCreatedAt,
+        Guid? cursorId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _context.Messages
+            .Where(m => m.ConversationId == conversationId);
+
+        if (cursorCreatedAt.HasValue && cursorId.HasValue)
+        {
+            query = query.Where(m =>
+                m.CreatedAt < cursorCreatedAt.Value ||
+                (m.CreatedAt == cursorCreatedAt.Value && m.Id.CompareTo(cursorId.Value) < 0));
+        }
+
+        var fetched = await query
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(pageSize + 1)
+            .ToListAsync(cancellationToken);
+
+        bool hasNextPage = fetched.Count > pageSize;
+        var messages = fetched.Take(pageSize).ToList();
+
+        messages.Reverse();
+
+        return (messages, hasNextPage);
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         return await _context.SaveChangesAsync(cancellationToken);

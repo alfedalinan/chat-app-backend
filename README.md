@@ -33,3 +33,11 @@ This repository contains the backend solution structure for the Chat Application
    ```bash
    dotnet test ChatApp.slnx
    ```
+
+## API Endpoints
+
+- `GET /api/conversations/{id}/messages`: Load conversation messages in bounded pages.
+  - Query parameters:
+    - `pageSize` (optional, default 50, range 1–100)
+    - `cursor` (optional, opaque continuation cursor for fetching older messages)
+  - Returns messages ordered ascending by creation time and ID, along with `nextCursor` when more messages exist. Requires participant membership authorization.

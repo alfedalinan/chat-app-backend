@@ -12,5 +12,11 @@ public interface IConversationRepository
     Task AddAsync(Conversation conversation, CancellationToken cancellationToken = default);
     Task AddMessageAsync(Message message, CancellationToken cancellationToken = default);
     Task<Message?> GetMessageBySenderAndIdempotencyKeyAsync(Guid senderId, string idempotencyKey, CancellationToken cancellationToken = default);
+    Task<(List<Message> Messages, bool HasNextPage)> GetConversationMessagesAsync(
+        Guid conversationId,
+        int pageSize,
+        DateTimeOffset? cursorCreatedAt,
+        Guid? cursorId,
+        CancellationToken cancellationToken = default);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

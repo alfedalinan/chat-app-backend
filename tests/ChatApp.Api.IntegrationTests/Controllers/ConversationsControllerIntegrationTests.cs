@@ -443,6 +443,140 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
         response2.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task GetConversationMessages_ShouldReturn401Unauthorized_WhenNotAuthenticated()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync($"/api/conversations/{Guid.NewGuid()}/messages");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task GetConversationMessages_ShouldReturn400BadRequest_WhenPageSizeOrCursorInvalid()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"user_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, $"{username}@example.com", password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var responseInvalidSize = await client.GetAsync($"/api/conversations/{Guid.NewGuid()}/messages?pageSize=0");
+        responseInvalidSize.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var responseInvalidCursor = await client.GetAsync($"/api/conversations/{Guid.NewGuid()}/messages?cursor=invalid_base64_or_format");
+        responseInvalidCursor.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task GetConversationMessages_ShouldReturn404NotFound_WhenConversationNotFoundOrNonMember()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var user3Username = $"user3_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user3Username, $"{user3Username}@example.com", password));
+
+        var loginResponse1 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult1 = await loginResponse1.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult1!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
+        var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convResult!.Data.Id;
+
+        // User 3 tries to get messages
+        var loginResponse3 = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user3Username, password));
+        var loginResult3 = await loginResponse3.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult3!.Data.Token);
+
+        var response = await client.GetAsync($"/api/conversations/{conversationId}/messages");
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task GetConversationMessages_ShouldReturnPagedMessagesInChronologicalOrderWithPagination()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"user1_{uniqueSuffix}";
+        var user2Username = $"user2_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var searchResponse = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var searchResult = await searchResponse.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        var user2Id = searchResult!.Data.First(u => u.Username == user2Username).Id;
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(user2Id));
+        var convResult = await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>();
+        var conversationId = convResult!.Data.Id;
+
+        // Send 3 messages
+        await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Message 1" });
+        await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Message 2" });
+        await client.PostAsJsonAsync($"/api/conversations/{conversationId}/messages", new { Content = "Message 3" });
+
+        // Request page size 2
+        var page1Response = await client.GetAsync($"/api/conversations/{conversationId}/messages?pageSize=2");
+        page1Response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page1Result = await page1Response.Content.ReadFromJsonAsync<PagedMessagesResponseWrapper>();
+
+        page1Result.Should().NotBeNull();
+        page1Result!.Success.Should().BeTrue();
+        page1Result.Data.Messages.Should().HaveCount(2);
+        // Chronological order for the newest 2 messages: Message 2 then Message 3
+        page1Result.Data.Messages[0].Content.Should().Be("Message 2");
+        page1Result.Data.Messages[1].Content.Should().Be("Message 3");
+        page1Result.Data.NextCursor.Should().NotBeNull();
+
+        // Request next page with cursor (getting older messages)
+        var page2Response = await client.GetAsync($"/api/conversations/{conversationId}/messages?pageSize=2&cursor={Uri.EscapeDataString(page1Result.Data.NextCursor!)}");
+        page2Response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page2Result = await page2Response.Content.ReadFromJsonAsync<PagedMessagesResponseWrapper>();
+
+        page2Result.Should().NotBeNull();
+        page2Result!.Success.Should().BeTrue();
+        page2Result.Data.Messages.Should().HaveCount(1);
+        page2Result.Data.Messages[0].Content.Should().Be("Message 1");
+        page2Result.Data.NextCursor.Should().BeNull();
+    }
+
+    private class PagedMessagesResponseWrapper
+    {
+        public bool Success { get; set; }
+        public PagedMessagesData Data { get; set; } = default!;
+    }
+
+    private class PagedMessagesData
+    {
+        public List<MessageDto> Messages { get; set; } = default!;
+        public string? NextCursor { get; set; }
+    }
+
     private class MessageResponseWrapper
     {
         public bool Success { get; set; }

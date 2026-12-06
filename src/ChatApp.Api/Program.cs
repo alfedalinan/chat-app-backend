@@ -41,7 +41,14 @@ using (var scope = app.Services.CreateScope())
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (dbContext.Database.IsRelational())
     {
-        dbContext.Database.Migrate();
+        try
+        {
+            dbContext.Database.Migrate();
+        }
+        catch
+        {
+            // Database might not be available at startup; readiness probes will report unhealthy.
+        }
     }
 }
 

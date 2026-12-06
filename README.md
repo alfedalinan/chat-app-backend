@@ -43,3 +43,11 @@ This repository contains the backend solution structure for the Chat Application
     - `SendMessage(Guid conversationId, string content, string? idempotencyKey)`: Validates and persists the message via application handler, broadcasts `MessageReceived` with the persisted `MessageDto` to the conversation group, and returns an acknowledgement containing the saved `MessageDto`. Persistence errors abort sending, while post-persistence broadcast failures are logged separately while successfully acknowledging the saved message.
   - **Client Events**:
     - `MessageReceived`: Receives `MessageDto` when new messages are sent in joined conversation groups.
+
+## Health Check Endpoints
+
+- `GET /health/live`: Public liveness endpoint reporting process availability (returns HTTP 200 OK while the API process is running without checking external dependencies).
+- `GET /health/ready`: Public readiness endpoint verifying database connectivity via Entity Framework Core:
+  - Returns **HTTP 200 OK** (`{ "status": "Healthy" }`) when PostgreSQL is reachable.
+  - Returns **HTTP 503 Service Unavailable** (`{ "status": "Unhealthy" }`) with a sanitized generic body when the database is unavailable or connection checks fail.
+

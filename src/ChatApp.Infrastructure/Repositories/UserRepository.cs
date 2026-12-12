@@ -36,7 +36,7 @@ public class UserRepository : IUserRepository
     {
         var lowerQuery = query.ToLower();
         return await _context.Users
-            .Where(u => u.Username.ToLower().Contains(lowerQuery) || u.Email.ToLower().Contains(lowerQuery))
+            .Where(u => u.Username.ToLower().Contains(lowerQuery))
             .Where(u => !excludeUserId.HasValue || u.Id != excludeUserId.Value)
             .OrderBy(u => u.Username)
             .Skip(offset)

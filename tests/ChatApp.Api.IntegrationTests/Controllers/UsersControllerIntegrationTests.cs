@@ -70,7 +70,7 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
 
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
 
-        // Search for the unique suffix matching both users
+        // Search for the unique suffix matching both usernames
         var response = await client.GetAsync($"/api/users/search?q={uniqueSuffix}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -79,6 +79,32 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
         content!.Success.Should().BeTrue();
         content.Data.Should().Contain(u => u.Username == user2Username);
         content.Data.Should().NotContain(u => u.Username == user1Username);
+        var json = await response.Content.ReadAsStringAsync();
+        json.Should().NotContain("CreatedAt");
+        json.Should().NotContain("Email");
+        json.Should().NotContain("Password");
+        json.Should().NotContain("PasswordHash");
+    }
+
+    [Fact]
+    public async Task Search_ShouldNotMatchEmailOnly()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var username = $"searchable_{uniqueSuffix}";
+        var email = $"emailonly_{uniqueSuffix}@example.com";
+        const string password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(username, email, password));
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var response = await client.GetAsync($"/api/users/search?q={Uri.EscapeDataString(email.Split('@')[0])}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var content = await response.Content.ReadFromJsonAsync<SearchResponseWrapper>();
+        content!.Data.Should().NotContain(u => u.Username == username);
     }
 
     [Fact]
@@ -242,7 +268,6 @@ public class UsersControllerIntegrationTests : IClassFixture<WebApplicationFacto
     {
         public Guid Id { get; set; }
         public string Username { get; set; } = default!;
-        public DateTimeOffset CreatedAt { get; set; }
     }
 
     private class MeResponseWrapper

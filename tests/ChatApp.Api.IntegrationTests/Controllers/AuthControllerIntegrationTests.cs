@@ -182,6 +182,27 @@ public class AuthControllerIntegrationTests : IClassFixture<WebApplicationFactor
         var response = await client.GetAsync("/api/auth/me");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var content = await response.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeFalse();
+        content.Error.Code.Should().Be("UNAUTHORIZED");
+    }
+
+    [Fact]
+    public async Task GetMe_ShouldReturnConsistentUnauthorizedResponse_WhenBearerTokenIsMalformed()
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "not-a-jwt");
+
+        var response = await client.GetAsync("/api/auth/me");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var content = await response.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        content.Should().NotBeNull();
+        content!.Success.Should().BeFalse();
+        content.Error.Code.Should().Be("UNAUTHORIZED");
+        content.Error.Message.Should().Be("Authentication is required.");
     }
 
     [Fact]

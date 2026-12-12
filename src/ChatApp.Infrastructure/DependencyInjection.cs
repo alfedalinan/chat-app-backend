@@ -38,6 +38,7 @@ public static class DependencyInjection
                 ValidateIssuer = true,
                 ValidateAudience = true,
                 ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
                 ValidateIssuerSigningKey = true,
                 ValidIssuer = configuration["JwtSettings:Issuer"] ?? "ChatApp.Api",
                 ValidAudience = configuration["JwtSettings:Audience"] ?? "ChatApp.Client",

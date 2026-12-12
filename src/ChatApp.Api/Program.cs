@@ -77,6 +77,24 @@ builder.Services.Configure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBear
                     context.HttpContext.Request.Path,
                     context.HttpContext.TraceIdentifier,
                     "Rejected");
+
+                if (!context.Response.HasStarted)
+                {
+                    context.HandleResponse();
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/json";
+                    return context.Response.WriteAsJsonAsync(new
+                    {
+                        success = false,
+                        error = new
+                        {
+                            code = "UNAUTHORIZED",
+                            message = "Authentication is required.",
+                            details = (object?)null
+                        }
+                    });
+                }
+
                 return Task.CompletedTask;
             },
             OnForbidden = context =>
@@ -91,6 +109,23 @@ builder.Services.Configure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBear
                     context.HttpContext.Request.Path,
                     context.HttpContext.TraceIdentifier,
                     "Rejected");
+
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    context.Response.ContentType = "application/json";
+                    return context.Response.WriteAsJsonAsync(new
+                    {
+                        success = false,
+                        error = new
+                        {
+                            code = "FORBIDDEN",
+                            message = "You are not authorized to access this resource.",
+                            details = (object?)null
+                        }
+                    });
+                }
+
                 return Task.CompletedTask;
             }
         };

@@ -131,6 +131,16 @@ curl http://localhost:5143/api/auth/me \
   -H "Authorization: Bearer <access-token>"
 ```
 
+Access tokens returned by login are JWT bearer tokens signed with `JwtSettings:Secret`,
+validated against the configured issuer and audience, and valid for
+`JwtSettings:ExpiryMinutes` (60 minutes by default). Send the token in the
+`Authorization: Bearer <access-token>` header for protected API requests. The
+chat hub accepts the same token through its `access_token` query parameter.
+
+`POST /api/auth/logout` is authenticated and returns success without server-side
+token revocation. Logout is stateless: the client must discard its token, which
+otherwise remains valid until its configured expiry.
+
 If the username or email already exists, use the login endpoint instead and copy its `data.token`:
 
 ```bash

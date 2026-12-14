@@ -72,7 +72,7 @@ public class ChatHub : Hub
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetGroupName(conversationId));
     }
 
-    public async Task<MessageDto> SendMessage(Guid conversationId, string content, string? idempotencyKey = null)
+    public async Task<MessageDto> SendMessage(Guid conversationId, string content, string idempotencyKey)
     {
         var userId = GetCurrentUserId();
         if (!userId.HasValue)

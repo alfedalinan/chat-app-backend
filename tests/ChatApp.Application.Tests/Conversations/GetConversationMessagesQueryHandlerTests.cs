@@ -89,7 +89,7 @@ public class GetConversationMessagesQueryHandlerTests
         _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
 
-        var message = new Message(conversationId, currentUserId, "Hello");
+        var message = new Message(conversationId, currentUserId, "Hello", "test-key");
         _conversationRepositoryMock.Setup(r => r.GetConversationMessagesAsync(
             conversationId, 50, null, null, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync((new List<Message> { message }, false));

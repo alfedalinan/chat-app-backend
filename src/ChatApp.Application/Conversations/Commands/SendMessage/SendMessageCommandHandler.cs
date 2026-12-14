@@ -29,26 +29,6 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
         }
 
         // If idempotency key is provided, check if a message with this key already exists for this sender
-        if (!string.IsNullOrEmpty(request.IdempotencyKey))
-        {
-            var existingMessage = await _conversationRepository.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId.Value, request.IdempotencyKey, cancellationToken);
-            if (existingMessage != null)
-            {
-                if (existingMessage.ConversationId != request.ConversationId || existingMessage.Content != request.Content)
-                {
-                    throw new ConflictException("Idempotency key already used with a different conversation or payload.", "IDEMPOTENCY_CONFLICT");
-                }
-
-                return new MessageDto(
-                    existingMessage.Id,
-                    existingMessage.ConversationId,
-                    existingMessage.SenderId,
-                    existingMessage.Content,
-                    existingMessage.CreatedAt
-                );
-            }
-        }
-
         var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
         if (conversation == null)
         {
@@ -61,6 +41,14 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
             throw new NotFoundException($"Conversation with ID '{request.ConversationId}' was not found.", "CONVERSATION_NOT_FOUND");
         }
 
+        var existingMessage = await _conversationRepository.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId.Value, request.IdempotencyKey, cancellationToken);
+        if (existingMessage != null)
+        {
+            if (existingMessage.ConversationId != request.ConversationId || existingMessage.Content != request.Content)
+                throw new ConflictException("Idempotency key already used with a different conversation or payload.", "IDEMPOTENCY_CONFLICT");
+            return ToDto(existingMessage);
+        }
+
         var message = new Message(conversation.Id, currentUserId.Value, request.Content, request.IdempotencyKey);
         conversation.Touch();
 
@@ -70,7 +58,7 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
         {
             await _conversationRepository.SaveChangesAsync(cancellationToken);
         }
-        catch (Exception) when (!string.IsNullOrEmpty(request.IdempotencyKey))
+        catch (Exception)
         {
             // Handle concurrent race where another request with the same idempotency key committed first
             var winningMessage = await _conversationRepository.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId.Value, request.IdempotencyKey, cancellationToken);
@@ -81,23 +69,13 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
                     throw new ConflictException("Idempotency key already used with a different conversation or payload.", "IDEMPOTENCY_CONFLICT");
                 }
 
-                return new MessageDto(
-                    winningMessage.Id,
-                    winningMessage.ConversationId,
-                    winningMessage.SenderId,
-                    winningMessage.Content,
-                    winningMessage.CreatedAt
-                );
+                return ToDto(winningMessage);
             }
             throw;
         }
 
-        return new MessageDto(
-            message.Id,
-            message.ConversationId,
-            message.SenderId,
-            message.Content,
-            message.CreatedAt
-        );
+        return ToDto(message);
     }
+
+    private static MessageDto ToDto(Message message) => new(message.Id, message.ConversationId, message.SenderId, message.Content, message.CreatedAt);
 }

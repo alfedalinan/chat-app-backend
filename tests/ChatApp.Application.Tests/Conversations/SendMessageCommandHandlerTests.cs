@@ -31,7 +31,7 @@ public class SendMessageCommandHandlerTests
     {
         _currentUserServiceMock.Setup(s => s.UserId).Returns((Guid?)null);
 
-        var command = new SendMessageCommand(Guid.NewGuid(), "Hello");
+        var command = new SendMessageCommand(Guid.NewGuid(), "Hello", "key");
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<UnauthorizedException>();
@@ -47,7 +47,7 @@ public class SendMessageCommandHandlerTests
         _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Conversation?)null);
 
-        var command = new SendMessageCommand(conversationId, "Hello");
+        var command = new SendMessageCommand(conversationId, "Hello", "key");
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>()
@@ -69,7 +69,7 @@ public class SendMessageCommandHandlerTests
         _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
 
-        var command = new SendMessageCommand(conversationId, "Hello");
+        var command = new SendMessageCommand(conversationId, "Hello", "key");
         Func<Task> act = async () => await _handler.Handle(command, CancellationToken.None);
 
         await act.Should().ThrowAsync<NotFoundException>()
@@ -90,7 +90,7 @@ public class SendMessageCommandHandlerTests
         _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(conversation);
 
-        var command = new SendMessageCommand(conversationId, "Hello, World!");
+        var command = new SendMessageCommand(conversationId, "Hello, World!", "key");
         var result = await _handler.Handle(command, CancellationToken.None);
 
         result.Should().NotBeNull();

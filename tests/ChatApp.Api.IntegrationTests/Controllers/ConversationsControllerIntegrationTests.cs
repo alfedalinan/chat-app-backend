@@ -300,10 +300,51 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
 
         var response = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = "" });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var validationError = await response.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        validationError!.Success.Should().BeFalse();
+        validationError.Error.Code.Should().Be("VALIDATION_ERROR");
+
+        var whitespaceResponse = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = "   " });
+        whitespaceResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var whitespaceError = await whitespaceResponse.Content.ReadFromJsonAsync<ErrorResponseWrapper>();
+        whitespaceError!.Error.Code.Should().Be("VALIDATION_ERROR");
 
         var overLimitContent = new string('a', 10001);
         var responseOverLimit = await client.PostAsJsonAsync($"/api/conversations/{Guid.NewGuid()}/messages", new { Content = overLimitContent });
         responseOverLimit.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task SendMessage_ShouldReturnCreatedMessageAttributedToAuthenticatedUser_WhenIdempotencyKeyIsOmitted()
+    {
+        var client = _factory.CreateClient();
+        var uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
+        var user1Username = $"sender_{uniqueSuffix}";
+        var user2Username = $"recipient_{uniqueSuffix}";
+        var password = "Password123!";
+
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user1Username, $"{user1Username}@example.com", password));
+        await client.PostAsJsonAsync("/api/auth/register", new RegisterUserCommand(user2Username, $"{user2Username}@example.com", password));
+
+        var loginResponse = await client.PostAsJsonAsync("/api/auth/login", new LoginUserCommand(user1Username, password));
+        var loginResult = await loginResponse.Content.ReadFromJsonAsync<LoginResponseWrapper>();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginResult!.Data.Token);
+
+        var recipientSearch = await client.GetAsync($"/api/users/search?q={user2Username}");
+        var recipient = (await recipientSearch.Content.ReadFromJsonAsync<SearchResponseWrapper>())!.Data.Single(u => u.Username == user2Username);
+
+        var createResponse = await client.PostAsJsonAsync("/api/conversations", new CreatePrivateConversationCommand(recipient.Id));
+        var conversation = (await createResponse.Content.ReadFromJsonAsync<ConversationResponseWrapper>())!.Data;
+        var sender = conversation.Participants.Single(p => p.Username == user1Username);
+
+        var response = await client.PostAsJsonAsync($"/api/conversations/{conversation.Id}/messages", new { Content = "Hello from the authenticated sender" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var result = await response.Content.ReadFromJsonAsync<MessageResponseWrapper>();
+        result!.Success.Should().BeTrue();
+        result.Data.ConversationId.Should().Be(conversation.Id);
+        result.Data.SenderId.Should().Be(sender.UserId);
+        result.Data.Content.Should().Be("Hello from the authenticated sender");
     }
 
     [Fact]
@@ -581,6 +622,17 @@ public class ConversationsControllerIntegrationTests : IClassFixture<WebApplicat
     {
         public bool Success { get; set; }
         public MessageDto Data { get; set; } = default!;
+    }
+
+    private class ErrorResponseWrapper
+    {
+        public bool Success { get; set; }
+        public ErrorData Error { get; set; } = default!;
+    }
+
+    private class ErrorData
+    {
+        public string Code { get; set; } = default!;
     }
 
     private class MessageDto

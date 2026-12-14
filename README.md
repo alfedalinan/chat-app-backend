@@ -159,6 +159,14 @@ position. An empty recovery page preserves a supplied cursor, or points at the
 latest persisted message when no cursor was supplied. Each message includes its
 stable `data.id`, which can be used to deduplicate SignalR and recovery data.
 
+The same endpoint defaults to a page size of 50 when `pageSize` is omitted;
+supplied values must be between 1 and 100. Without `recovery=true`, the first
+page contains the newest messages but returns them chronologically, and
+`nextCursor` continues toward older messages. Cursors encode the UTC
+`(CreatedAt, Id)` keyset boundary and remain valid even if the referenced
+message is later deleted. Responses use `{ "success": true, "data": {
+"messages": [...], "nextCursor": "..." } }`.
+
 If the username or email already exists, use the login endpoint instead and copy its `data.token`:
 
 ```bash

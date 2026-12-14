@@ -28,13 +28,18 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
             throw new UnauthorizedException("Unauthorized.", "UNAUTHORIZED");
         }
 
+        if (request.PageSize is < GetConversationMessagesQuery.MinimumPageSize or > GetConversationMessagesQuery.MaximumPageSize)
+        {
+            throw new ValidationException($"Page size must be between {GetConversationMessagesQuery.MinimumPageSize} and {GetConversationMessagesQuery.MaximumPageSize}.");
+        }
+
+        int pageSize = request.PageSize ?? GetConversationMessagesQuery.DefaultPageSize;
+
         var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
         if (conversation == null || !conversation.Participants.Any(p => p.UserId == userId.Value))
         {
             throw new NotFoundException($"Conversation with ID '{request.ConversationId}' was not found.", "CONVERSATION_NOT_FOUND");
         }
-
-        int pageSize = request.PageSize ?? 50;
 
         DateTimeOffset? cursorCreatedAt = null;
         Guid? cursorId = null;
@@ -46,7 +51,11 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
                 var bytes = Convert.FromBase64String(request.Cursor);
                 var decoded = System.Text.Encoding.UTF8.GetString(bytes);
                 var parts = decoded.Split('|');
-                if (parts.Length == 2 && long.TryParse(parts[0], out var ticks) && Guid.TryParse(parts[1], out var id))
+                if (parts.Length == 2
+                    && long.TryParse(parts[0], out var ticks)
+                    && ticks >= DateTimeOffset.MinValue.UtcTicks
+                    && ticks <= DateTimeOffset.MaxValue.UtcTicks
+                    && Guid.TryParse(parts[1], out var id))
                 {
                     cursorCreatedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
                     cursorId = id;
@@ -109,7 +118,7 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
 
     private static string EncodeCursor(DateTimeOffset createdAt, Guid id)
     {
-        var rawCursor = $"{createdAt.UtcTicks}|{id}";
+        var rawCursor = $"{createdAt.ToUniversalTime().Ticks}|{id}";
         return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(rawCursor));
     }
 }

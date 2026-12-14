@@ -8,4 +8,9 @@ public record GetConversationMessagesQuery(
     int? PageSize,
     string? Cursor,
     bool Recovery = false
-) : IRequest<PagedMessagesResponseDto>;
+) : IRequest<PagedMessagesResponseDto>
+{
+    public const int DefaultPageSize = 50;
+    public const int MinimumPageSize = 1;
+    public const int MaximumPageSize = 100;
+}

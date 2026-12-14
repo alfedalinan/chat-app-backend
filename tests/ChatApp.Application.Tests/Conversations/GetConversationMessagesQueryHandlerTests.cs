@@ -5,6 +5,7 @@ using ChatApp.Application.Conversations.Queries.GetConversationMessages;
 using ChatApp.Domain.Conversations;
 using ChatApp.Domain.Messages;
 using FluentAssertions;
+using FluentValidation;
 using Moq;
 using Xunit;
 
@@ -35,6 +36,22 @@ public class GetConversationMessagesQueryHandlerTests
         Func<Task> act = async () => await _handler.Handle(query, CancellationToken.None);
 
         await act.Should().ThrowAsync<UnauthorizedException>();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(101)]
+    public async Task Handle_ShouldRejectPageSizeOutsideSupportedBounds(int pageSize)
+    {
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(Guid.NewGuid());
+
+        var query = new GetConversationMessagesQuery(Guid.NewGuid(), pageSize, null);
+        Func<Task> act = async () => await _handler.Handle(query, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ValidationException>()
+            .WithMessage("Page size must be between 1 and 100.");
+        _conversationRepositoryMock.Verify(
+            r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

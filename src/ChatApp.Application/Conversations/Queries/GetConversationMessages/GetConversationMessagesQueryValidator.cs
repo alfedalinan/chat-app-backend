@@ -10,7 +10,8 @@ public class GetConversationMessagesQueryValidator : AbstractValidator<GetConver
             .NotEmpty().WithMessage("Conversation ID is required.");
 
         RuleFor(x => x.PageSize)
-            .InclusiveBetween(1, 100).WithMessage("Page size must be between 1 and 100.")
+            .InclusiveBetween(GetConversationMessagesQuery.MinimumPageSize, GetConversationMessagesQuery.MaximumPageSize)
+            .WithMessage($"Page size must be between {GetConversationMessagesQuery.MinimumPageSize} and {GetConversationMessagesQuery.MaximumPageSize}.")
             .When(x => x.PageSize.HasValue);
 
         RuleFor(x => x.Cursor)
@@ -28,7 +29,10 @@ public class GetConversationMessagesQueryValidator : AbstractValidator<GetConver
             var decoded = System.Text.Encoding.UTF8.GetString(bytes);
             var parts = decoded.Split('|');
             if (parts.Length != 2) return false;
-            return long.TryParse(parts[0], out _) && Guid.TryParse(parts[1], out _);
+            return long.TryParse(parts[0], out var ticks)
+                && ticks >= DateTimeOffset.MinValue.UtcTicks
+                && ticks <= DateTimeOffset.MaxValue.UtcTicks
+                && Guid.TryParse(parts[1], out _);
         }
         catch
         {

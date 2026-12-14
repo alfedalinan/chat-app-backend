@@ -28,7 +28,17 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
             throw new UnauthorizedException("User is not authenticated.", "UNAUTHORIZED");
         }
 
-        // If idempotency key is provided, check if a message with this key already exists for this sender
+        // Resolve idempotent retries before loading the conversation. The existing message is scoped
+        // to the authenticated sender, so this also lets retries succeed when the conversation is no
+        // longer available through the conversation query.
+        var existingMessage = await _conversationRepository.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId.Value, request.IdempotencyKey, cancellationToken);
+        if (existingMessage != null)
+        {
+            if (existingMessage.ConversationId != request.ConversationId || existingMessage.Content != request.Content)
+                throw new ConflictException("Idempotency key already used with a different conversation or payload.", "IDEMPOTENCY_CONFLICT");
+            return ToDto(existingMessage);
+        }
+
         var conversation = await _conversationRepository.GetByIdAsync(request.ConversationId, cancellationToken);
         if (conversation == null)
         {
@@ -39,14 +49,6 @@ public class SendMessageCommandHandler : IRequestHandler<SendMessageCommand, Mes
         if (!isParticipant)
         {
             throw new NotFoundException($"Conversation with ID '{request.ConversationId}' was not found.", "CONVERSATION_NOT_FOUND");
-        }
-
-        var existingMessage = await _conversationRepository.GetMessageBySenderAndIdempotencyKeyAsync(currentUserId.Value, request.IdempotencyKey, cancellationToken);
-        if (existingMessage != null)
-        {
-            if (existingMessage.ConversationId != request.ConversationId || existingMessage.Content != request.Content)
-                throw new ConflictException("Idempotency key already used with a different conversation or payload.", "IDEMPOTENCY_CONFLICT");
-            return ToDto(existingMessage);
         }
 
         var message = new Message(conversation.Id, currentUserId.Value, request.Content, request.IdempotencyKey);

@@ -11,6 +11,8 @@ namespace ChatApp.Api.Hubs;
 [Authorize]
 public class ChatHub : Hub
 {
+    private const int MaxJoinedConversations = 20;
+    private const string JoinedConversationsKey = "ChatHub.JoinedConversations";
     private readonly IMediator _mediator;
     private readonly IConversationRepository _conversationRepository;
     private readonly ILogger<ChatHub> _logger;
@@ -47,6 +49,7 @@ public class ChatHub : Hub
             GetCurrentUserId(),
             exception is not null);
 
+        Context.Items.Remove(JoinedConversationsKey);
         return base.OnDisconnectedAsync(exception);
     }
 
@@ -64,12 +67,25 @@ public class ChatHub : Hub
             throw new HubException("Conversation not found or user is not a participant.");
         }
 
+        var joinedConversations = GetJoinedConversations();
+        if (joinedConversations.Contains(conversationId))
+        {
+            return;
+        }
+
+        if (joinedConversations.Count >= MaxJoinedConversations)
+        {
+            throw new HubException($"A connection may join at most {MaxJoinedConversations} conversations.");
+        }
+
         await Groups.AddToGroupAsync(Context.ConnectionId, GetGroupName(conversationId));
+        joinedConversations.Add(conversationId);
     }
 
     public async Task LeaveConversation(Guid conversationId)
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetGroupName(conversationId));
+        GetJoinedConversations().Remove(conversationId);
     }
 
     public async Task<MessageDto> SendMessage(Guid conversationId, string content, string idempotencyKey)
@@ -99,44 +115,16 @@ public class ChatHub : Hub
             throw new HubException("Unable to send message.");
         }
 
-        // Resolve participants after persistence and route by authenticated user identity.
-        // This delivers to every active connection for each participant, without requiring
-        // clients to join a conversation group.
         try
         {
-            var conversation = await _conversationRepository.GetByIdAsync(conversationId);
-            if (conversation is null)
-            {
-                return messageDto;
-            }
-
-            foreach (var participant in conversation.Participants.Select(p => p.UserId).Distinct())
-            {
-                try
-                {
-                    await Clients.User(participant.ToString()).SendAsync("MessageReceived", messageDto);
-                }
-                catch (Exception deliveryEx)
-                {
-                    _logger.LogWarning(
-                        deliveryEx,
-                        "SignalR message delivery failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} RecipientUserId={RecipientUserId} ConversationId={ConversationId} MessageId={MessageId}",
-                        "MessageDeliveryFailed",
-                        "SendMessage",
-                        Context.ConnectionId,
-                        userId,
-                        participant,
-                        conversationId,
-                        messageDto.Id);
-                }
-            }
+            await Clients.Group(GetGroupName(conversationId)).SendAsync("MessageReceived", messageDto);
         }
-        catch (Exception participantResolutionEx)
+        catch (Exception deliveryEx)
         {
             _logger.LogWarning(
-                participantResolutionEx,
-                "SignalR message recipients could not be resolved. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
-                "MessageRecipientsResolutionFailed",
+                deliveryEx,
+                "SignalR message delivery failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
+                "MessageDeliveryFailed",
                 "SendMessage",
                 Context.ConnectionId,
                 userId,
@@ -145,6 +133,18 @@ public class ChatHub : Hub
         }
 
         return messageDto;
+    }
+
+    private HashSet<Guid> GetJoinedConversations()
+    {
+        if (Context.Items.TryGetValue(JoinedConversationsKey, out var value) && value is HashSet<Guid> joinedConversations)
+        {
+            return joinedConversations;
+        }
+
+        var created = new HashSet<Guid>();
+        Context.Items[JoinedConversationsKey] = created;
+        return created;
     }
 
     private static string GetGroupName(Guid conversationId) => "conversation-" + conversationId;

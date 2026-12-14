@@ -191,11 +191,11 @@ The chat hub is available at `/hubs/chat` for authenticated browser clients. Its
 
 In deployment, serve the API over HTTPS so HTTPS redirection and browser credential policies work as intended. The deployment endpoint or reverse proxy must terminate TLS and provide HTTPS/WSS; the application does not configure external certificates or proxy TLS termination.
 
-- `POST /hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires JWT `access_token` query parameter for client connection, e.g., `/hubs/chat?access_token=<token>`).
+- `POST /hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires a valid JWT `access_token` query parameter for every new connection, including reconnects, e.g., `/hubs/chat?access_token=<token>`). Each connection is independent, so concurrent sessions for the same user are supported.
   - **Methods**:
     - `JoinConversation(Guid conversationId)`: Verifies caller membership in the conversation and adds the connection to the conversation-scoped group (`conversation-{conversationId}`).
     - `LeaveConversation(Guid conversationId)`: Removes the connection from the conversation group.
-    - `SendMessage(Guid conversationId, string content, string? idempotencyKey)`: Validates and persists the message via application handler, broadcasts `MessageReceived` with the persisted `MessageDto` to the conversation group, and returns an acknowledgement containing the saved `MessageDto`. Persistence errors abort sending, while post-persistence broadcast failures are logged separately while successfully acknowledging the saved message.
+    - `SendMessage(Guid conversationId, string content, string? idempotencyKey)`: Validates and persists the message via application handler, sends `MessageReceived` with the persisted `MessageDto` to every active connection for each conversation participant, and returns an acknowledgement containing the saved `MessageDto`. Persistence errors abort sending, while post-persistence delivery failures are logged separately while successfully acknowledging the saved message.
   - **Client Events**:
     - `MessageReceived`: Receives `MessageDto` when new messages are sent in joined conversation groups.
 

@@ -218,6 +218,67 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
     }
 
     [Fact]
+    public async Task DisconnectedClient_ShouldReconnectWithValidToken_AndInvokeAuthorizedMethod()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, conversationId) = await SetupUserAndConversationAsync(client);
+        var connection = CreateHubConnection(token);
+
+        try
+        {
+            await connection.StartAsync();
+            await connection.StopAsync();
+            connection.State.Should().Be(HubConnectionState.Disconnected);
+
+            await connection.StartAsync();
+            await connection.InvokeAsync("JoinConversation", conversationId);
+        }
+        finally
+        {
+            await StopConnectionAsync(connection);
+        }
+    }
+
+    [Fact]
+    public async Task JoiningConversationRepeatedly_ShouldDeliverOnlyOneMessagePerConnection()
+    {
+        var client = _factory.CreateClient();
+        var (token, _, conversationId) = await SetupUserAndConversationAsync(client);
+        var connection = CreateHubConnection(token);
+        var received = new List<MessageDto>();
+        var receivedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        try
+        {
+            await connection.StartAsync();
+            await connection.InvokeAsync("JoinConversation", conversationId);
+            await connection.InvokeAsync("JoinConversation", conversationId);
+            connection.On<MessageDto>("MessageReceived", message =>
+            {
+                lock (received)
+                {
+                    received.Add(message);
+                    receivedSignal.TrySetResult();
+                }
+            });
+
+            var sent = await connection.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, "Repeated join message", Guid.NewGuid().ToString("N"));
+
+            await receivedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(250);
+            lock (received)
+            {
+                received.Count(message => message.Id == sent.Id).Should().Be(1);
+            }
+        }
+        finally
+        {
+            await StopConnectionAsync(connection);
+        }
+    }
+
+    [Fact]
     public async Task JoinConversation_ShouldThrow_ForNonParticipant()
     {
         var client = _factory.CreateClient();
@@ -396,6 +457,7 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
         var secondMessageByConnection1 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstMessageByConnection2 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondMessageByConnection2 = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receivedMessageIdsByConnection = new Dictionary<string, List<Guid>>();
 
         try
         {
@@ -408,6 +470,15 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
 
             connection1.On<MessageDto>("MessageReceived", message =>
             {
+                lock (receivedMessageIdsByConnection)
+                {
+                    if (!receivedMessageIdsByConnection.TryGetValue("connection1", out var ids))
+                    {
+                        ids = new List<Guid>();
+                        receivedMessageIdsByConnection["connection1"] = ids;
+                    }
+                    ids.Add(message.Id);
+                }
                 if (message.Content == "Message from first connection")
                 {
                     firstMessageByConnection1.TrySetResult(message);
@@ -419,6 +490,15 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
             });
             connection2.On<MessageDto>("MessageReceived", message =>
             {
+                lock (receivedMessageIdsByConnection)
+                {
+                    if (!receivedMessageIdsByConnection.TryGetValue("connection2", out var ids))
+                    {
+                        ids = new List<Guid>();
+                        receivedMessageIdsByConnection["connection2"] = ids;
+                    }
+                    ids.Add(message.Id);
+                }
                 if (message.Content == "Message from first connection")
                 {
                     firstMessageByConnection2.TrySetResult(message);
@@ -441,6 +521,14 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
             (await firstMessageByConnection2.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(firstMessage.Id);
             (await secondMessageByConnection1.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(secondMessage.Id);
             (await secondMessageByConnection2.Task.WaitAsync(TimeSpan.FromSeconds(5))).Id.Should().Be(secondMessage.Id);
+            await Task.Delay(250);
+            lock (receivedMessageIdsByConnection)
+            {
+                receivedMessageIdsByConnection["connection1"].Count(id => id == firstMessage.Id).Should().Be(1);
+                receivedMessageIdsByConnection["connection1"].Count(id => id == secondMessage.Id).Should().Be(1);
+                receivedMessageIdsByConnection["connection2"].Count(id => id == firstMessage.Id).Should().Be(1);
+                receivedMessageIdsByConnection["connection2"].Count(id => id == secondMessage.Id).Should().Be(1);
+            }
             firstMessage.SenderId.Should().Be(userId);
             secondMessage.SenderId.Should().Be(userId);
         }

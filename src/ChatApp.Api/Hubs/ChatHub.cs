@@ -99,16 +99,44 @@ public class ChatHub : Hub
             throw new HubException("Unable to send message.");
         }
 
+        // Resolve participants after persistence and route by authenticated user identity.
+        // This delivers to every active connection for each participant, without requiring
+        // clients to join a conversation group.
         try
         {
-            await Clients.Group(GetGroupName(conversationId)).SendAsync("MessageReceived", messageDto);
+            var conversation = await _conversationRepository.GetByIdAsync(conversationId);
+            if (conversation is null)
+            {
+                return messageDto;
+            }
+
+            foreach (var participant in conversation.Participants.Select(p => p.UserId).Distinct())
+            {
+                try
+                {
+                    await Clients.User(participant.ToString()).SendAsync("MessageReceived", messageDto);
+                }
+                catch (Exception deliveryEx)
+                {
+                    _logger.LogWarning(
+                        deliveryEx,
+                        "SignalR message delivery failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} RecipientUserId={RecipientUserId} ConversationId={ConversationId} MessageId={MessageId}",
+                        "MessageDeliveryFailed",
+                        "SendMessage",
+                        Context.ConnectionId,
+                        userId,
+                        participant,
+                        conversationId,
+                        messageDto.Id);
+                }
+            }
         }
-        catch (Exception broadcastEx)
+        catch (Exception participantResolutionEx)
         {
             _logger.LogWarning(
-                broadcastEx,
-                "SignalR message broadcast failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
-                "MessageBroadcastFailed",
+                participantResolutionEx,
+                "SignalR message recipients could not be resolved. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
+                "MessageRecipientsResolutionFailed",
                 "SendMessage",
                 Context.ConnectionId,
                 userId,

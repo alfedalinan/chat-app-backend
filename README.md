@@ -141,6 +141,15 @@ chat hub accepts the same token through its `access_token` query parameter.
 token revocation. Logout is stateless: the client must discard its token, which
 otherwise remains valid until its configured expiry.
 
+To send a message, call `POST /api/conversations/{conversationId}/messages` with
+an authenticated request, an `Idempotency-Key` header (1–100 non-whitespace
+characters), and a JSON body such as `{"content":"Hello"}`. The response is
+`201 Created` and returns the persisted message, including its `data.id`. The
+key is retained for the message lifetime and is scoped to the authenticated
+sender. Retrying the same sender, key, conversation, and content returns the
+original message; reusing a key with a different payload returns `409 Conflict`.
+Different senders may use the same key.
+
 If the username or email already exists, use the login endpoint instead and copy its `data.token`:
 
 ```bash

@@ -84,7 +84,7 @@ public class ConversationsController : ControllerBase
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        var command = new SendMessageCommand(id, request.Content, idempotencyKey);
+        var command = new SendMessageCommand(id, request.Content, idempotencyKey ?? string.Empty);
         var message = await _mediator.Send(command, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new

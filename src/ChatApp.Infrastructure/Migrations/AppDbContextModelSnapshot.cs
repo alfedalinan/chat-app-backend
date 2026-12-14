@@ -87,6 +87,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ConversationId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("IdempotencyKey")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -96,6 +101,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("SenderId");
+
+                b.HasIndex("SenderId", "IdempotencyKey")
+                    .IsUnique()
+                    .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                 b.HasIndex("ConversationId", "CreatedAt", "Id");
 

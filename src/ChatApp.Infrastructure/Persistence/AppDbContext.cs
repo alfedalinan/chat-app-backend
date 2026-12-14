@@ -35,8 +35,12 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.IsGroup).IsRequired();
+            entity.Property(e => e.PrivatePairKey).HasMaxLength(65);
             entity.Property(e => e.CreatedAt).IsRequired();
             entity.Property(e => e.UpdatedAt).IsRequired();
+            entity.HasIndex(e => e.PrivatePairKey)
+                .IsUnique()
+                .HasFilter("\"IsGroup\" = FALSE AND \"PrivatePairKey\" IS NOT NULL");
         });
 
         modelBuilder.Entity<ConversationParticipant>(entity =>

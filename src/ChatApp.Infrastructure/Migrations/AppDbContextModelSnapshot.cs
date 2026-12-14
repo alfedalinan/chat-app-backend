@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206010343_AddMessages";
+    public override string LastMigrationId => "20261212000000_AddPrivateConversationPairKey";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,10 +39,18 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsGroup")
                     .HasColumnType("boolean");
 
+                b.Property<string>("PrivatePairKey")
+                    .HasMaxLength(65)
+                    .HasColumnType("character varying(65)");
+
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PrivatePairKey")
+                    .IsUnique()
+                    .HasFilter("\"IsGroup\" = FALSE AND \"PrivatePairKey\" IS NOT NULL");
 
                 b.ToTable("Conversations");
             });

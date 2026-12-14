@@ -26,16 +26,15 @@ public class ConversationRepository : IConversationRepository
 
     public async Task<Conversation?> GetPrivateConversationBetweenUsersAsync(Guid userId1, Guid userId2, CancellationToken cancellationToken = default)
     {
-        var conversations = await _context.Conversations
-            .Where(c => !c.IsGroup)
+        var pairKey = string.CompareOrdinal(userId1.ToString("N"), userId2.ToString("N")) < 0
+            ? $"{userId1:N}:{userId2:N}"
+            : $"{userId2:N}:{userId1:N}";
+
+        return await _context.Conversations
+            .Where(c => !c.IsGroup && c.PrivatePairKey == pairKey)
             .Include(c => c.Participants)
             .ThenInclude(p => p.User)
-            .ToListAsync(cancellationToken);
-
-        return conversations.FirstOrDefault(c => 
-            c.Participants.Count == 2 && 
-            c.Participants.Any(p => p.UserId == userId1) && 
-            c.Participants.Any(p => p.UserId == userId2));
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<List<ConversationDto>> GetConversationsByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)

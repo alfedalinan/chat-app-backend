@@ -31,6 +31,13 @@ public class CreatePrivateConversationCommandHandler : IRequestHandler<CreatePri
             throw new UnauthorizedException("User is not authenticated.", "UNAUTHORIZED");
         }
 
+        if (request.TargetUserId == currentUserId.Value || request.TargetUserId == Guid.Empty)
+        {
+            throw new ConflictException(
+                request.TargetUserId == Guid.Empty ? "Target user ID is required." : "Cannot create a private conversation with yourself.",
+                request.TargetUserId == Guid.Empty ? "INVALID_TARGET_ID" : "SELF_CONVERSATION");
+        }
+
         var targetUser = await _userRepository.GetByIdAsync(request.TargetUserId, cancellationToken);
         if (targetUser == null)
         {
@@ -60,6 +67,7 @@ public class CreatePrivateConversationCommandHandler : IRequestHandler<CreatePri
         }
 
         var conversation = new Conversation(Guid.NewGuid(), isGroup: false);
+        conversation.SetPrivatePairKey(currentUserId.Value, request.TargetUserId);
         conversation.AddParticipant(currentUserId.Value);
         conversation.AddParticipant(request.TargetUserId);
 

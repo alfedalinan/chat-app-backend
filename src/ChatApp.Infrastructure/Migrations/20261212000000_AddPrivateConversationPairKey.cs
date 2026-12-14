@@ -18,16 +18,16 @@ public partial class AddPrivateConversationPairKey : Migration
 
         // Preserve the identity of private conversations that already exist.
         migrationBuilder.Sql(@"
-            UPDATE \"Conversations\" AS c
-            SET \"PrivatePairKey\" = pairs.\"PairKey\"
+            UPDATE ""Conversations"" AS c
+            SET ""PrivatePairKey"" = pairs.""PairKey""
             FROM (
-                SELECT \"ConversationId\",
-                       string_agg(replace(\"UserId\"::text, '-', ''), ':' ORDER BY \"UserId\") AS \"PairKey\"
-                FROM \"ConversationParticipants\"
-                GROUP BY \"ConversationId\"
+                SELECT ""ConversationId"",
+                       string_agg(replace(""UserId""::text, '-', ''), ':' ORDER BY ""UserId"") AS ""PairKey""
+                FROM ""ConversationParticipants""
+                GROUP BY ""ConversationId""
                 HAVING count(*) = 2
             ) AS pairs
-            WHERE c.\"Id\" = pairs.\"ConversationId\" AND c.\"IsGroup\" = FALSE;");
+            WHERE c.""Id"" = pairs.""ConversationId"" AND c.""IsGroup"" = FALSE;");
 
         migrationBuilder.CreateIndex(
             name: "IX_Conversations_PrivatePairKey",

@@ -72,7 +72,38 @@ public class CreatePrivateConversationCommandHandler : IRequestHandler<CreatePri
         conversation.AddParticipant(request.TargetUserId);
 
         await _conversationRepository.AddAsync(conversation, cancellationToken);
-        await _conversationRepository.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await _conversationRepository.SaveChangesAsync(cancellationToken);
+        }
+        catch (PrivateConversationPairConflictException)
+        {
+            var winningConversation = await _conversationRepository
+                .GetPrivateConversationBetweenUsersAsync(currentUserId.Value, request.TargetUserId, cancellationToken);
+
+            if (winningConversation == null)
+            {
+                throw;
+            }
+
+            var winningParticipantDtos = winningConversation.Participants
+                .Select(p => new ConversationParticipantDto(
+                    p.UserId,
+                    p.User?.Username ?? string.Empty,
+                    p.User?.Email ?? string.Empty,
+                    p.JoinedAt))
+                .ToList();
+
+            var winningDto = new ConversationDto(
+                winningConversation.Id,
+                winningConversation.IsGroup,
+                winningConversation.CreatedAt,
+                winningConversation.UpdatedAt,
+                winningParticipantDtos);
+
+            return new CreatePrivateConversationResult(winningDto, IsCreated: false);
+        }
 
         var createdConversation = await _conversationRepository.GetByIdAsync(conversation.Id, cancellationToken);
         

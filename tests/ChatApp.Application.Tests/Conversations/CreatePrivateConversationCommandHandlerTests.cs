@@ -123,4 +123,29 @@ public class CreatePrivateConversationCommandHandlerTests
         _conversationRepositoryMock.Verify(r => r.AddAsync(It.IsAny<Conversation>(), It.IsAny<CancellationToken>()), Times.Once);
         _conversationRepositoryMock.Verify(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task Handle_ShouldReturnWinningConversation_WhenPrivatePairInsertConflicts()
+    {
+        var currentUserId = Guid.NewGuid();
+        var targetUserId = Guid.NewGuid();
+        var winningConversation = new Conversation(Guid.NewGuid(), isGroup: false);
+        winningConversation.AddParticipant(currentUserId);
+        winningConversation.AddParticipant(targetUserId);
+
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+        _userRepositoryMock.Setup(r => r.GetByIdAsync(targetUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new User(targetUserId, "target", "target@example.com", "hash"));
+        _conversationRepositoryMock.SetupSequence(r => r.GetPrivateConversationBetweenUsersAsync(
+                currentUserId, targetUserId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Conversation?)null)
+            .ReturnsAsync(winningConversation);
+        _conversationRepositoryMock.Setup(r => r.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new PrivateConversationPairConflictException(new InvalidOperationException()));
+
+        var result = await _handler.Handle(new CreatePrivateConversationCommand(targetUserId), CancellationToken.None);
+
+        result.IsCreated.Should().BeFalse();
+        result.Conversation.Id.Should().Be(winningConversation.Id);
+    }
 }

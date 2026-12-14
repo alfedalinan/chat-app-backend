@@ -1,9 +1,11 @@
+using ChatApp.Application.Common.Exceptions;
 using ChatApp.Application.Conversations.DTOs;
 using ChatApp.Application.Conversations.Interfaces;
 using ChatApp.Domain.Conversations;
 using ChatApp.Domain.Messages;
 using ChatApp.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace ChatApp.Infrastructure.Repositories;
 
@@ -130,6 +132,26 @@ public class ConversationRepository : IConversationRepository
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        return await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            return await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsPrivatePairUniqueViolation(exception))
+        {
+            foreach (var entry in _context.ChangeTracker.Entries<Conversation>()
+                         .Where(entry => entry.State == EntityState.Added))
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            throw new PrivateConversationPairConflictException(exception);
+        }
+    }
+
+    private static bool IsPrivatePairUniqueViolation(DbUpdateException exception)
+    {
+        return exception.InnerException is PostgresException postgresException
+            && postgresException.SqlState == PostgresErrorCodes.UniqueViolation
+            && postgresException.ConstraintName == "IX_Conversations_PrivatePairKey";
     }
 }

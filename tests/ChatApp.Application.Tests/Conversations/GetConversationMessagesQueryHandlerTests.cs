@@ -102,4 +102,57 @@ public class GetConversationMessagesQueryHandlerTests
         result.Messages[0].Content.Should().Be("Hello");
         result.NextCursor.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Handle_ShouldReturnRecoveryMessagesWithCursorAtLastMessage()
+    {
+        var currentUserId = Guid.NewGuid();
+        var conversationId = Guid.NewGuid();
+        var cursorId = Guid.NewGuid();
+        var cursor = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            $"{DateTimeOffset.UtcNow.AddMinutes(-1).UtcTicks}|{cursorId}"));
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+        var conversation = new Conversation(conversationId);
+        conversation.AddParticipant(currentUserId);
+        _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(conversation);
+        var first = new Message(conversationId, currentUserId, "First", "first");
+        var second = new Message(conversationId, currentUserId, "Second", "second");
+        _conversationRepositoryMock.Setup(r => r.GetConversationMessagesAsync(
+                conversationId, 50, It.IsAny<DateTimeOffset?>(), cursorId, true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<Message> { first, second }, false));
+
+        var result = await _handler.Handle(
+            new GetConversationMessagesQuery(conversationId, 50, cursor, true), CancellationToken.None);
+
+        result.Messages.Select(message => message.Id).Should().ContainInOrder(first.Id, second.Id);
+        result.Messages.Select(message => message.Id).Should().OnlyHaveUniqueItems();
+        var decoded = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(result.NextCursor!));
+        decoded.Should().Be($"{second.CreatedAt.UtcTicks}|{second.Id}");
+    }
+
+    [Fact]
+    public async Task Handle_ShouldPreserveCursorForEmptyRecoveryResult()
+    {
+        var currentUserId = Guid.NewGuid();
+        var conversationId = Guid.NewGuid();
+        var cursor = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            $"{DateTimeOffset.UtcNow.UtcTicks}|{Guid.NewGuid()}"));
+        _currentUserServiceMock.Setup(s => s.UserId).Returns(currentUserId);
+        var conversation = new Conversation(conversationId);
+        conversation.AddParticipant(currentUserId);
+        _conversationRepositoryMock.Setup(r => r.GetByIdAsync(conversationId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(conversation);
+        _conversationRepositoryMock.Setup(r => r.GetConversationMessagesAsync(
+                conversationId, 50, It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<Message>(), false));
+
+        var result = await _handler.Handle(
+            new GetConversationMessagesQuery(conversationId, 50, cursor, true), CancellationToken.None);
+
+        result.Messages.Should().BeEmpty();
+        result.NextCursor.Should().Be(cursor);
+        _conversationRepositoryMock.Verify(
+            r => r.GetLatestConversationMessageAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

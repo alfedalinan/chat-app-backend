@@ -150,6 +150,15 @@ sender. Retrying the same sender, key, conversation, and content returns the
 original message; reusing a key with a different payload returns `409 Conflict`.
 Different senders may use the same key.
 
+To catch up on messages after a disconnected period, call
+`GET /api/conversations/{conversationId}/messages?recovery=true` as an
+authenticated conversation participant. Recovery returns persisted messages in
+ascending `(CreatedAt, Id)` order. Pass the opaque `data.nextCursor` value as
+`cursor` on the next request to receive only messages strictly after that
+position. An empty recovery page preserves a supplied cursor, or points at the
+latest persisted message when no cursor was supplied. Each message includes its
+stable `data.id`, which can be used to deduplicate SignalR and recovery data.
+
 If the username or email already exists, use the login endpoint instead and copy its `data.token`:
 
 ```bash

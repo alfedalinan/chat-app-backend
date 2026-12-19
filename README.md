@@ -214,6 +214,18 @@ dotnet build ChatApp.slnx
 dotnet test ChatApp.slnx
 ```
 
+### PostgreSQL persistence tests
+
+The API integration tests continue to use EF Core InMemory. The focused persistence suite uses Testcontainers to start a disposable PostgreSQL 16 container, creates a random test-only database, and applies the checked-in migrations before testing repositories and database constraints. It never uses the API or developer connection string.
+
+Run it locally, or invoke the same command from CI:
+
+```bash
+dotnet test tests/ChatApp.Api.IntegrationTests/ChatApp.Api.IntegrationTests.csproj --filter "FullyQualifiedName~Persistence"
+```
+
+Docker Desktop (Windows/macOS) or Docker Engine (Linux) must be installed, running, and accessible to the test process. A CI runner invoking this command needs a working Docker daemon with permission to start containers. The fixture disposes its PostgreSQL container after the test collection completes.
+
 ## Real-Time Messaging (SignalR Hub)
 
 The chat hub is available at `/hubs/chat` for authenticated browser clients. Its allowed origins are controlled by `Cors:AllowedOrigins`, and the same policy covers negotiate requests and browser preflight requests. The server explicitly supports WebSockets, Server-Sent Events (SSE), and Long Polling; SignalR clients may fall back through that set when a deployment or browser cannot establish WebSockets.

@@ -172,7 +172,9 @@ app.MapHub<ChatApp.Api.Hubs.ChatHub>("/hubs/chat", options =>
     options.Transports = HttpTransportType.WebSockets |
                          HttpTransportType.ServerSentEvents |
                          HttpTransportType.LongPolling;
-}).RequireCors(BrowserCorsPolicy);
+})
+    .RequireCors(BrowserCorsPolicy)
+    .RequireAuthorization();
 
 app.Run();
 

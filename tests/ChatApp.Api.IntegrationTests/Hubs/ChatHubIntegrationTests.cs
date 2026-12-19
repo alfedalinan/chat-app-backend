@@ -317,13 +317,29 @@ public class ChatHubIntegrationTests : IClassFixture<WebApplicationFactory<Progr
                 options.AccessTokenProvider = () => Task.FromResult<string?>(data3!.Data.Token);
             })
             .Build();
+        var participantConnection = CreateHubConnection(data1!.Data.Token);
+        var receivedMessage = new TaskCompletionSource<MessageDto>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        await connection.StartAsync();
+        try
+        {
+            await participantConnection.StartAsync();
+            await participantConnection.InvokeAsync("JoinConversation", conversationId);
+            await connection.StartAsync();
+            connection.On<MessageDto>("MessageReceived", message => receivedMessage.TrySetResult(message));
 
-        var act = async () => await connection.InvokeAsync("JoinConversation", conversationId);
-        await act.Should().ThrowAsync<Exception>();
+            var act = async () => await connection.InvokeAsync("JoinConversation", conversationId);
+            await act.Should().ThrowAsync<Exception>();
 
-        await connection.StopAsync();
+            await participantConnection.InvokeAsync<MessageDto>(
+                "SendMessage", conversationId, "Message for participants only", Guid.NewGuid().ToString("N"));
+            await Task.Delay(250);
+            receivedMessage.Task.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            await StopConnectionAsync(participantConnection);
+            await StopConnectionAsync(connection);
+        }
     }
 
     [Fact]

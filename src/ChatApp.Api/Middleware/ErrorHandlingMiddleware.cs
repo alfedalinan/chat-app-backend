@@ -44,6 +44,18 @@ public class ErrorHandlingMiddleware
                 details = validationException.Errors.Select(e => new { e.PropertyName, e.ErrorMessage });
                 break;
 
+            case MessageIdempotencyConflictException:
+                statusCode = HttpStatusCode.Conflict;
+                errorCode = "IDEMPOTENCY_CONFLICT";
+                message = "A message already exists for this sender and idempotency key.";
+                break;
+
+            case PrivateConversationPairConflictException:
+                statusCode = HttpStatusCode.Conflict;
+                errorCode = "PRIVATE_CONVERSATION_CONFLICT";
+                message = "A private conversation already exists for this user pair.";
+                break;
+
             case ConflictException conflictException:
                 statusCode = HttpStatusCode.Conflict;
                 errorCode = conflictException.Code;
@@ -63,8 +75,13 @@ public class ErrorHandlingMiddleware
                 break;
 
             default:
-                logger.LogError(exception, "Unhandled exception: {Message}", exception.Message);
-                message = exception.Message;
+                logger.LogError(
+                    "Unhandled exception. TraceId={TraceId} ExceptionType={ExceptionType} StackTrace={StackTrace} Method={Method} Path={Path}",
+                    context.TraceIdentifier,
+                    exception.GetType().FullName ?? exception.GetType().Name,
+                    exception.StackTrace ?? "< unavailable >",
+                    context.Request.Method,
+                    context.Request.Path);
                 break;
         }
 
@@ -78,7 +95,8 @@ public class ErrorHandlingMiddleware
             {
                 code = errorCode,
                 message = message,
-                details = details
+                details = details,
+                traceId = context.TraceIdentifier
             }
         };
 

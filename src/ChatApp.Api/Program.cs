@@ -1,4 +1,5 @@
 using ChatApp.Application;
+using ChatApp.Api.Configuration;
 using ChatApp.Infrastructure;
 using ChatApp.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,8 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddControllers();
 const string BrowserCorsPolicy = "BrowserCors";
+
+ProductionConfigurationValidator.Validate(builder.Configuration);
 
 builder.Services.AddCors(options =>
 {

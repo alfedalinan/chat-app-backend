@@ -19,7 +19,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
 
     public string GenerateToken(User user)
     {
-        var secret = _configuration["JwtSettings:Secret"] ?? "SuperSecretKeyWithAtLeast32BytesLengthForSecurity";
+        var secret = _configuration["JwtSettings:Secret"]!;
         var issuer = _configuration["JwtSettings:Issuer"] ?? "ChatApp.Api";
         var audience = _configuration["JwtSettings:Audience"] ?? "ChatApp.Client";
         var expiryMinutes = int.TryParse(_configuration["JwtSettings:ExpiryMinutes"], out var mins) ? mins : 60;

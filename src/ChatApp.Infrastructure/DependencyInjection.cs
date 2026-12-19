@@ -13,8 +13,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection") 
-                               ?? "Host=localhost;Database=chattb;Username=postgres;Password=postgres";
+        var connectionString = configuration.GetConnectionString("DefaultConnection")!;
 
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(connectionString));
@@ -43,7 +42,7 @@ public static class DependencyInjection
                 ValidIssuer = configuration["JwtSettings:Issuer"] ?? "ChatApp.Api",
                 ValidAudience = configuration["JwtSettings:Audience"] ?? "ChatApp.Client",
                 IssuerSigningKey = new Microsoft.IdentityModel.Tokens.SymmetricSecurityKey(
-                    System.Text.Encoding.UTF8.GetBytes(configuration["JwtSettings:Secret"] ?? "SuperSecretKeyWithAtLeast32BytesLengthForSecurity"))
+                    System.Text.Encoding.UTF8.GetBytes(configuration["JwtSettings:Secret"]!))
             };
         });
 

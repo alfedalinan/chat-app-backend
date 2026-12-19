@@ -14,7 +14,8 @@ This repository contains the backend solution structure for the Chat Application
 │   ├── ChatApp.Domain.Tests/
 │   ├── ChatApp.Application.Tests/
 │   └── ChatApp.Api.IntegrationTests/
-├── docker-compose.yml           # PostgreSQL & Redis services
+├── Dockerfile                   # Multi-stage .NET 11 API image
+├── docker-compose.yml           # API & PostgreSQL services; optional Redis
 └── README.md
 ```
 
@@ -36,6 +37,19 @@ docker compose version
 ```
 
 ### Configuration
+
+The Docker Compose setup reads local values from a root `.env` file. Create it
+from the checked-in example before starting the stack:
+
+```bash
+cp .env.example .env
+```
+
+On PowerShell, use `Copy-Item .env.example .env`. Review the values and replace
+the example `JWT_SECRET` with a local secret of at least 32 characters. The
+`.env` file is ignored by Git and is passed to the API as environment
+variables; database credentials and the JWT secret are not embedded in the
+Docker image.
 
 The API reads these settings:
 
@@ -72,25 +86,33 @@ The double underscore (`__`) maps to the `:` hierarchy used by .NET configuratio
 
 For multiple deployment origins, provide indexed variables such as `Cors__AllowedOrigins__0` and `Cors__AllowedOrigins__1`. Origins must include the scheme and port when applicable (for example, `https://app.example.com`); do not use `*`, especially because credentialed browser connections are enabled.
 
-### Start PostgreSQL
+### Start the local Compose stack
 
-From the repository root, start the required database service:
+From the repository root, build the API image and start PostgreSQL and the API:
+
+```bash
+docker compose up --build
+```
+
+Compose waits for PostgreSQL's `pg_isready` health check before starting the
+API. PostgreSQL is published on `localhost:5432`; the API is published on
+`localhost:8080`.
+
+Redis is optional for the current MVP: it is defined in a non-default Compose
+profile because the application does not currently reference it. Start it
+explicitly when working on a feature that needs it:
+
+```bash
+docker compose --profile redis up --build
+```
+
+### Run the API without Docker
+
+To run only the API from the host, first start PostgreSQL and then restore,
+build, and start the API with:
 
 ```bash
 docker compose up -d postgres
-```
-
-The compose file publishes PostgreSQL on `localhost:5432` with database `chatapp`, user `postgres`, and a development-only password. Redis is optional for the current MVP: it is defined in Compose, but the application does not currently reference it. Start it only when working on a feature that needs it:
-
-```bash
-docker compose up -d redis
-```
-
-### Run the API
-
-Restore, build, and start the API with:
-
-```bash
 dotnet build ChatApp.slnx
 dotnet run --project src/ChatApp.Api
 ```
@@ -113,14 +135,17 @@ Run this from the repository root. The infrastructure project contains the `AppD
 
 ### Verify the API
 
-Confirm process availability and database readiness using the public health endpoints:
+Confirm process availability and database readiness using the public health endpoints. For the Compose stack, use:
 
 ```bash
-curl http://localhost:5143/health/live
-curl http://localhost:5143/health/ready
+curl http://localhost:8080/health/live
+curl http://localhost:8080/health/ready
 ```
 
 Both should return HTTP 200 when the API is running and PostgreSQL is reachable. `/health/live` checks only the process; `/health/ready` also checks the database.
+
+If the API is running with `dotnet run`, use its host port instead (normally
+`http://localhost:5143`).
 
 To verify an authenticated request, register a development user and copy the token from `data.token` in the response:
 
@@ -189,7 +214,7 @@ curl -X POST http://localhost:5143/api/auth/login \
 
 ### Stop services and clean up
 
-Stop the API with `Ctrl+C`, then stop the Compose containers without removing database data:
+Stop the Compose containers without removing database data:
 
 ```bash
 docker compose stop

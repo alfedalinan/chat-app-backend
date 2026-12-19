@@ -7,4 +7,6 @@ public record SendMessageCommand(
     Guid ConversationId,
     string Content,
     string IdempotencyKey
-) : IRequest<MessageDto>;
+) : IRequest<SendMessageResult>;
+
+public record SendMessageResult(MessageDto Message, bool WasCreated);

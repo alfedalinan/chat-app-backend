@@ -96,11 +96,11 @@ public class ChatHub : Hub
             throw new HubException("User is not authenticated.");
         }
 
-        MessageDto messageDto;
+        SendMessageResult result;
         try
         {
             var command = new SendMessageCommand(conversationId, content, idempotencyKey);
-            messageDto = await _mediator.Send(command);
+            result = await _mediator.Send(command);
         }
         catch (Exception ex)
         {
@@ -115,24 +115,27 @@ public class ChatHub : Hub
             throw new HubException("Unable to send message.");
         }
 
-        try
+        if (result.WasCreated)
         {
-            await Clients.Group(GetGroupName(conversationId)).SendAsync("MessageReceived", messageDto);
-        }
-        catch (Exception deliveryEx)
-        {
-            _logger.LogWarning(
-                deliveryEx,
-                "SignalR message delivery failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
-                "MessageDeliveryFailed",
-                "SendMessage",
-                Context.ConnectionId,
-                userId,
-                conversationId,
-                messageDto.Id);
+            try
+            {
+                await Clients.Group(GetGroupName(conversationId)).SendAsync("MessageReceived", result.Message);
+            }
+            catch (Exception deliveryEx)
+            {
+                _logger.LogWarning(
+                    deliveryEx,
+                    "SignalR message delivery failed. Event={Event} Operation={Operation} ConnectionId={ConnectionId} UserId={UserId} ConversationId={ConversationId} MessageId={MessageId}",
+                    "MessageDeliveryFailed",
+                    "SendMessage",
+                    Context.ConnectionId,
+                    userId,
+                    conversationId,
+                    result.Message.Id);
+            }
         }
 
-        return messageDto;
+        return result.Message;
     }
 
     private HashSet<Guid> GetJoinedConversations()

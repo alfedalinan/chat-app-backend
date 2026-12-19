@@ -87,12 +87,12 @@ public class ConversationsController : ControllerBase
         // Idempotency is optional at the HTTP boundary. The application command
         // requires a key, so use a unique key for requests that do not provide one.
         var command = new SendMessageCommand(id, request.Content, idempotencyKey ?? Guid.NewGuid().ToString("N"));
-        var message = await _mediator.Send(command, cancellationToken);
+        var result = await _mediator.Send(command, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new
         {
             success = true,
-            data = message
+            data = result.Message
         });
     }
 }

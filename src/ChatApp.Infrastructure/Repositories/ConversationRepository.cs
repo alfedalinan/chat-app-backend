@@ -146,6 +146,22 @@ public class ConversationRepository : IConversationRepository
 
             throw new PrivateConversationPairConflictException(exception);
         }
+        catch (DbUpdateException exception) when (IsMessageIdempotencyUniqueViolation(exception))
+        {
+            foreach (var entry in _context.ChangeTracker.Entries<Message>()
+                         .Where(entry => entry.State == EntityState.Added))
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            foreach (var entry in _context.ChangeTracker.Entries<Conversation>()
+                         .Where(entry => entry.State == EntityState.Modified))
+            {
+                entry.State = EntityState.Unchanged;
+            }
+
+            throw new MessageIdempotencyConflictException(exception);
+        }
     }
 
     private static bool IsPrivatePairUniqueViolation(DbUpdateException exception)
@@ -153,5 +169,12 @@ public class ConversationRepository : IConversationRepository
         return exception.InnerException is PostgresException postgresException
             && postgresException.SqlState == PostgresErrorCodes.UniqueViolation
             && postgresException.ConstraintName == "IX_Conversations_PrivatePairKey";
+    }
+
+    private static bool IsMessageIdempotencyUniqueViolation(DbUpdateException exception)
+    {
+        return exception.InnerException is PostgresException postgresException
+            && postgresException.SqlState == PostgresErrorCodes.UniqueViolation
+            && postgresException.ConstraintName == "IX_Messages_SenderId_IdempotencyKey";
     }
 }

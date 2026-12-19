@@ -23,6 +23,12 @@ This repository contains the backend solution structure for the Chat Application
 
 See [the backend architecture and message-flow diagrams](docs/architecture.md) for the implemented API, application, domain, and infrastructure responsibilities, plus planned React client work and current delivery gaps.
 
+### Architecture decision records
+
+- [ADR 0001: Authentication and logout](docs/decisions/0001-authentication-and-logout.md)
+- [ADR 0002: Conversation participant profile visibility](docs/decisions/0002-conversation-participant-profile-visibility.md)
+- [ADR 0003: Rate-limit scope](docs/decisions/0003-rate-limit-scope.md)
+
 ## Local Developer Setup
 
 These instructions support Windows, macOS, and Linux. The commands use the cross-platform `dotnet` CLI and Docker Compose.

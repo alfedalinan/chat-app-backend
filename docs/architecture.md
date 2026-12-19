@@ -53,6 +53,8 @@ flowchart LR
 
 The API exposes authenticated controllers for HTTP requests and `ChatHub` at `/hubs/chat` for SignalR connections. Middleware handles the request pipeline, including JWT authentication/authorization, error handling, and the in-process rate limiter. Application handlers coordinate validation and use abstractions; domain entities enforce domain behavior; infrastructure supplies EF Core persistence, repositories, and JWT/current-user services. PostgreSQL is the configured relational store. Redis is present only as an optional Compose service and is not currently used by the application.
 
+Authentication, participant profile visibility, and rate-limit boundaries are recorded in the [architecture decision records](decisions/). In particular, logout is stateless and does not revoke tokens, and rate-limit counters are local to each API process.
+
 ## Message flow and recovery
 
 ```mermaid
@@ -115,3 +117,4 @@ The HTTP send endpoint and SignalR `SendMessage` method share the application se
 - Broadcast happens after persistence, but there is no durable delivery or replay mechanism for SignalR delivery failures. Recovery from PostgreSQL is the catch-up path.
 - Rate limits are held in process, so limits are local to an API instance and are not shared across replicas.
 - Redis is configured as an optional Docker Compose service, but the application does not currently use it for rate limiting, messaging, or any other runtime behavior.
+- `POST /api/auth/logout` does not revoke a JWT; clients discard their token and a copied token remains usable until expiry.

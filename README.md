@@ -29,6 +29,21 @@ See [the backend architecture and message-flow diagrams](docs/architecture.md) f
 - [ADR 0002: Conversation participant profile visibility](docs/decisions/0002-conversation-participant-profile-visibility.md)
 - [ADR 0003: Rate-limit scope](docs/decisions/0003-rate-limit-scope.md)
 
+## Project Status
+
+### Implemented
+
+- ASP.NET Core HTTP API for registration, login, current-user and logout operations; user search and lookup; private conversations; message send and paged/recovery history; and liveness/readiness checks.
+- Authenticated SignalR messaging at `/hubs/chat`, including conversation-scoped groups, membership checks, message persistence before broadcast, reconnect re-authentication, and connection-scoped group membership.
+- JWT bearer authentication, PostgreSQL persistence through EF Core, checked-in migrations, idempotent message sends, and in-process fixed-window rate limits.
+- Three backend test projects: `ChatApp.Domain.Tests`, `ChatApp.Application.Tests`, and `ChatApp.Api.IntegrationTests`. The integration project covers HTTP, health, SignalR, and configuration behavior; its focused persistence tests use a disposable PostgreSQL container.
+
+### Planned or unverified
+
+- No browser client is included in this repository. A React client remains planned, so the complete two-browser user experience is unverified.
+- The server-side integration suite does verify concurrent SignalR connections for the same user and their connection-scoped groups. That is not an end-to-end browser test.
+- Deployment configuration and deployment instructions are future work. Docker Compose documents a reproducible local API/PostgreSQL startup path only; it is not a deployed service.
+
 ## Local Developer Setup
 
 These instructions support Windows, macOS, and Linux. The commands use the cross-platform `dotnet` CLI and Docker Compose.
@@ -66,7 +81,7 @@ The API reads these settings:
 - `ConnectionStrings:DefaultConnection` — the PostgreSQL connection string.
 - `JwtSettings:Secret` — the signing secret used for access tokens.
 - `JwtSettings:Issuer`, `JwtSettings:Audience`, and `JwtSettings:ExpiryMinutes` — token metadata and lifetime.
-- `Cors:AllowedOrigins` — an explicit array of browser origins allowed to call the API and `/hubs/chat`. Development defaults are `http://localhost:3000` and `http://localhost:5173`; change them if the local client uses another origin. The base configuration is empty so deployment origins must be supplied by deployment configuration.
+- `Cors:AllowedOrigins` — an explicit array of browser origins allowed to call the API and `/hubs/chat`. Development defaults are `http://localhost:3000` and `http://localhost:5173`; change them if a local client uses another origin. The base configuration is empty.
 - `RateLimits:Login`, `RateLimits:Registration`, and `RateLimits:Messages` — fixed-window `PermitLimit` and `WindowSeconds` settings. Defaults are 5 login attempts/minute, 3 registrations/hour, and 30 message sends/minute per authenticated-user/IP key. Limits are in-process and therefore apply per API instance.
 - `ForwardedHeaders:KnownProxies` — optional IP addresses of trusted reverse proxies. Forwarded client IP headers are used only when the request comes through a configured proxy; do not trust arbitrary client-supplied forwarding headers.
 
@@ -194,8 +209,9 @@ Different senders may use the same key.
 Rate-limited HTTP requests return `429 Too Many Requests`, a `Retry-After`
 header, and a generic error body. SignalR `SendMessage` invocations return a
 generic hub error containing the retry delay. Rejected sends are neither saved
-nor broadcast. Because the counters are in memory, deployments with multiple
-API instances need a shared limiter (such as Redis) before scaling horizontally.
+nor broadcast. Because the counters are in memory, a future multi-instance
+deployment would need a shared limiter (such as Redis) before scaling
+horizontally.
 
 To catch up on messages after a disconnected period, call
 `GET /api/conversations/{conversationId}/messages?recovery=true` as an
@@ -249,6 +265,12 @@ dotnet build ChatApp.slnx
 dotnet test ChatApp.slnx
 ```
 
+The solution contains three backend test projects:
+
+- `tests/ChatApp.Domain.Tests` — domain rules and entity behavior.
+- `tests/ChatApp.Application.Tests` — application handlers, validation, and identity behavior.
+- `tests/ChatApp.Api.IntegrationTests` — HTTP controllers, health checks, SignalR connections, configuration, and persistence integration.
+
 ### PostgreSQL persistence tests
 
 The API integration tests continue to use EF Core InMemory. The focused persistence suite uses Testcontainers to start a disposable PostgreSQL 16 container, creates a random test-only database, and applies the checked-in migrations before testing repositories and database constraints. It never uses the API or developer connection string.
@@ -263,11 +285,14 @@ Docker Desktop (Windows/macOS) or Docker Engine (Linux) must be installed, runni
 
 ## Real-Time Messaging (SignalR Hub)
 
-The chat hub is available at `/hubs/chat` for authenticated browser clients. Its allowed origins are controlled by `Cors:AllowedOrigins`, and the same policy covers negotiate requests and browser preflight requests. The server explicitly supports WebSockets, Server-Sent Events (SSE), and Long Polling; SignalR clients may fall back through that set when a deployment or browser cannot establish WebSockets.
+The chat hub is available at `/hubs/chat` for an authenticated client. No browser
+client is included in this repository; the server-side SignalR client tests are
+the reproducible evaluation path. Allowed origins are controlled by
+`Cors:AllowedOrigins`, and the same policy covers negotiate requests and browser
+preflight requests. The server supports WebSockets, Server-Sent Events (SSE),
+and Long Polling.
 
-In deployment, serve the API over HTTPS so HTTPS redirection and browser credential policies work as intended. The deployment endpoint or reverse proxy must terminate TLS and provide HTTPS/WSS; the application does not configure external certificates or proxy TLS termination.
-
-- `POST /hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires a valid JWT `access_token` query parameter for every new connection, including reconnects, e.g., `/hubs/chat?access_token=<token>`). Each connection is independent, so concurrent sessions for the same user are supported.
+- `/hubs/chat`: Authenticated ASP.NET Core SignalR hub endpoint (requires a valid JWT `access_token` query parameter for every new connection, including reconnects, e.g., `/hubs/chat?access_token=<token>`). Each connection is independent, so concurrent sessions for the same user are supported.
   - **Methods**:
     - `JoinConversation(Guid conversationId)`: Verifies caller membership in the conversation and adds the connection to the conversation-scoped group (`conversation-{conversationId}`). Each connection may join up to 20 distinct conversations; repeated joins are idempotent.
     - `LeaveConversation(Guid conversationId)`: Removes the connection from the conversation group.

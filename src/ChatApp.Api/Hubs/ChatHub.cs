@@ -5,6 +5,8 @@ using ChatApp.Application.Common.Identity;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using ChatApp.Api.Configuration;
+using ChatApp.Api.RateLimiting;
 
 namespace ChatApp.Api.Hubs;
 
@@ -16,15 +18,21 @@ public class ChatHub : Hub
     private readonly IMediator _mediator;
     private readonly IConversationRepository _conversationRepository;
     private readonly ILogger<ChatHub> _logger;
+    private readonly IRateLimitService _rateLimits;
+    private readonly RateLimitSettings _rateLimitSettings;
 
     public ChatHub(
         IMediator mediator,
         IConversationRepository conversationRepository,
-        ILogger<ChatHub> logger)
+        ILogger<ChatHub> logger,
+        IRateLimitService rateLimits,
+        RateLimitSettings rateLimitSettings)
     {
         _mediator = mediator;
         _conversationRepository = conversationRepository;
         _logger = logger;
+        _rateLimits = rateLimits;
+        _rateLimitSettings = rateLimitSettings;
     }
 
     private Guid? GetCurrentUserId() => PrincipalIdentityResolver.ResolveUserId(Context.User);
@@ -95,6 +103,12 @@ public class ChatHub : Hub
         {
             throw new HubException("User is not authenticated.");
         }
+
+        var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var decision = _rateLimits.TryAcquire("messages", _rateLimitSettings.Messages,
+            [$"user:{userId.Value}", $"ip:{ip}"]);
+        if (!decision.Allowed)
+            throw new HubException($"Too many messages. Please retry in {decision.RetryAfterSeconds} seconds.");
 
         SendMessageResult result;
         try

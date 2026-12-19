@@ -40,5 +40,17 @@ public static class ProductionConfigurationValidator
             throw new InvalidOperationException(
                 $"Configuration '{JwtSecretKey}' must be at least {MinimumJwtSecretBytes} UTF-8 bytes.");
         }
+
+        var settings = new RateLimitSettings();
+        configuration.GetSection("RateLimits").Bind(settings);
+        ValidateRule("RateLimits:Login", settings.Login);
+        ValidateRule("RateLimits:Registration", settings.Registration);
+        ValidateRule("RateLimits:Messages", settings.Messages);
+    }
+
+    private static void ValidateRule(string key, RateLimitRule rule)
+    {
+        if (rule.PermitLimit <= 0 || rule.WindowSeconds <= 0)
+            throw new InvalidOperationException($"Configuration '{key}' must define positive PermitLimit and WindowSeconds values.");
     }
 }

@@ -43,6 +43,8 @@ The API reads these settings:
 - `JwtSettings:Secret` — the signing secret used for access tokens.
 - `JwtSettings:Issuer`, `JwtSettings:Audience`, and `JwtSettings:ExpiryMinutes` — token metadata and lifetime.
 - `Cors:AllowedOrigins` — an explicit array of browser origins allowed to call the API and `/hubs/chat`. Development defaults are `http://localhost:3000` and `http://localhost:5173`; change them if the local client uses another origin. The base configuration is empty so deployment origins must be supplied by deployment configuration.
+- `RateLimits:Login`, `RateLimits:Registration`, and `RateLimits:Messages` — fixed-window `PermitLimit` and `WindowSeconds` settings. Defaults are 5 login attempts/minute, 3 registrations/hour, and 30 message sends/minute per authenticated-user/IP key. Limits are in-process and therefore apply per API instance.
+- `ForwardedHeaders:KnownProxies` — optional IP addresses of trusted reverse proxies. Forwarded client IP headers are used only when the request comes through a configured proxy; do not trust arbitrary client-supplied forwarding headers.
 
 The checked-in values in `src/ChatApp.Api/appsettings.Development.json` are development-only placeholders that match the local PostgreSQL container. The shared `appsettings.json` intentionally contains no database credentials or JWT signing secret. Never commit real passwords, signing keys, or other secrets.
 
@@ -62,6 +64,8 @@ On macOS/Linux (Bash or a compatible shell):
 export ConnectionStrings__DefaultConnection='Host=localhost;Port=5432;Database=chatapp;Username=postgres;Password=password123'
 export JwtSettings__Secret='replace-with-a-local-secret-at-least-32-characters'
 export Cors__AllowedOrigins__0='https://app.example.com'
+export RateLimits__Login__PermitLimit=5
+export RateLimits__Login__WindowSeconds=60
 ```
 
 The double underscore (`__`) maps to the `:` hierarchy used by .NET configuration. Use a local user-secrets store instead of environment variables if preferred; do not add secret values to tracked `appsettings` files. Missing or invalid required settings fail API startup; this is separate from database availability. If PostgreSQL is configured correctly but unavailable, startup continues and `/health/ready` remains unhealthy until the database is reachable.
@@ -151,6 +155,12 @@ key is retained for the message lifetime and is scoped to the authenticated
 sender. Retrying the same sender, key, conversation, and content returns the
 original message; reusing a key with a different payload returns `409 Conflict`.
 Different senders may use the same key.
+
+Rate-limited HTTP requests return `429 Too Many Requests`, a `Retry-After`
+header, and a generic error body. SignalR `SendMessage` invocations return a
+generic hub error containing the retry delay. Rejected sends are neither saved
+nor broadcast. Because the counters are in memory, deployments with multiple
+API instances need a shared limiter (such as Redis) before scaling horizontally.
 
 To catch up on messages after a disconnected period, call
 `GET /api/conversations/{conversationId}/messages?recovery=true` as an

@@ -4,6 +4,9 @@ using ChatApp.Infrastructure;
 using ChatApp.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.HttpOverrides;
+using ChatApp.Api.Configuration;
+using ChatApp.Api.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +15,19 @@ builder.Services.AddControllers();
 const string BrowserCorsPolicy = "BrowserCors";
 
 ProductionConfigurationValidator.Validate(builder.Configuration);
+var rateLimitSettings = new RateLimitSettings();
+builder.Configuration.GetSection("RateLimits").Bind(rateLimitSettings);
+builder.Services.AddSingleton(rateLimitSettings);
+builder.Services.AddSingleton<IRateLimitService, InMemoryRateLimitService>();
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+    {
+        if (System.Net.IPAddress.TryParse(proxy, out var address)) options.KnownProxies.Add(address);
+    }
+});
 
 builder.Services.AddCors(options =>
 {
@@ -163,10 +179,12 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 
 app.UseCors(BrowserCorsPolicy);
 app.UseAuthentication();
+app.UseMiddleware<ChatApp.Api.Middleware.RateLimitingMiddleware>();
 app.UseAuthorization();
 
 app.MapControllers();

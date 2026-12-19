@@ -15,6 +15,7 @@ public class SendMessageCommandValidator : AbstractValidator<SendMessageCommand>
             .MaximumLength(10000).WithMessage("Message content must not exceed 10000 characters.");
 
         RuleFor(x => x.IdempotencyKey)
+            .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Idempotency key is required.")
             .Must(key => !string.IsNullOrWhiteSpace(key)).WithMessage("Idempotency key is required.")
             .Must(key => key.Trim().Length <= 100).WithMessage("Idempotency key must not exceed 100 characters.");

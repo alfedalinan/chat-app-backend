@@ -19,6 +19,10 @@ This repository contains the backend solution structure for the Chat Application
 └── README.md
 ```
 
+## Architecture
+
+See [the backend architecture and message-flow diagrams](docs/architecture.md) for the implemented API, application, domain, and infrastructure responsibilities, plus planned React client work and current delivery gaps.
+
 ## Local Developer Setup
 
 These instructions support Windows, macOS, and Linux. The commands use the cross-platform `dotnet` CLI and Docker Compose.
